@@ -26,7 +26,8 @@ main{display:grid;grid-template-columns:minmax(0,1fr)}
 #bar{display:flex;align-items:center;gap:10px;width:min(100%,420px)}#bar button{width:44px;flex:none;color:#fff}#bar svg{width:24px;display:block;margin:auto}#bar input{flex:1;accent-color:#fff;height:44px}#bar span{font-variant-numeric:tabular-nums;white-space:nowrap}
 #done{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}#msg{margin:0;text-align:center;max-width:44ch;white-space:pre-line}#msg button{color:inherit;margin:8px}
 .solid{background:var(--go);color:#fff;font-weight:600;padding:0 22px}.white{background:#fff;color:#0c2b30;font-weight:600;padding:0 22px}.line{border:1.5px solid currentColor;padding:0 18px;font-weight:500}
-#frame{touch-action:pan-y}#show:has(#done:not([hidden])) #tip,#show:has(#busy:not([hidden])) #tip{display:none}#tip{margin:-4px 0 0;font-size:14px;opacity:.75;text-align:center}
+#frame{touch-action:pan-y}#frame[data-shape=square]{aspect-ratio:1;height:auto;width:min(100%,62svh,640px)}#frame[data-shape=wide]{aspect-ratio:16/9;height:auto;width:100%}#frame[data-shape=wide] #big,#frame[data-shape=square] #big{place-items:center;padding-top:0}
+#rec{margin:0 0 14px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}#rec p{flex-basis:100%;margin:0;color:var(--soft);font-size:15px}#recdrop{color:var(--soft);text-decoration:underline;padding:0 10px}#show:has(#done:not([hidden])) #tip,#show:has(#busy:not([hidden])) #tip{display:none}#tip{margin:-4px 0 0;font-size:14px;opacity:.75;text-align:center}
 #ghost{position:absolute;z-index:3;pointer-events:none;translate:-50% -50%;display:grid;justify-items:center;gap:4px}#ghost i{width:30px;height:30px;border-radius:50%;background:var(--go);border:5px solid #fff;box-shadow:0 4px 14px #0008}#ghost span{font:600 15px/1 Barlow,sans-serif;background:#fff;color:#0c2b30;padding:5px 8px;border-radius:8px;white-space:nowrap}
 #rides{position:absolute;z-index:3;background:#fff;color:#0c2b30;border-radius:14px;padding:8px 8px 6px;box-shadow:0 10px 30px #0007}#rides p{margin:0 4px 6px;font:600 14px/1.2 Barlow,sans-serif;white-space:nowrap}#rides{max-width:calc(100% - 16px)}#rides div{display:flex;flex-wrap:wrap;gap:0}#rides button{width:36px;height:40px;border-radius:10px;color:#0c2b30;display:grid;place-items:center}#rides button[aria-pressed=true]{background:#0c2b30;color:#fff}#rides svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 @media(min-width:860px){main{grid-template-columns:minmax(0,1fr) minmax(340px,42%);min-height:100svh}#show{order:2;position:sticky;top:0;height:100svh;align-content:center}#frame{height:min(74svh,860px)}}
@@ -40,7 +41,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr)}
     <div id="busy" hidden><b id="pct">0%</b><i id="prog"></i><span id="stage">Drawing your video. Keep this screen open.</span><br><button id="cancel">Cancel</button></div></div>
   <div id="bar"><button id="play" aria-label="Play"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path id="ico" d="M7 4v16l13-8z"/></svg></button><input id="seek" type="range" min="0" max="1000" value="0" aria-label="Position in the video"><span id="time">0:00</span></div>
   <p id="tip">Drag a pin to move a place. Tap a route to change how you travelled.</p>
-  <div id="done" hidden><button class="white" id="save">Save to Photos</button><button class="line" id="copy">Copy journey list</button><button class="line" id="edit">Back to editing</button></div>
+  <div id="done" hidden><button class="white" id="save">Save to Photos</button><button class="white" id="share" hidden>Share</button><button class="line" id="copy">Copy journey list</button><button class="line" id="edit">Back to editing</button></div>
   <p id="msg" role="status" hidden></p>
 </section>
 <style>
@@ -82,6 +83,7 @@ fieldset{border:0;padding:0;margin:0}legend{padding:0;font-weight:500;margin-bot
 <section id="form" aria-label="Your trip">
   <div id="head"><h2>Your trip</h2><button id="clear">Start a new trip</button></div>
   <p id="note"></p>
+  <div id="rec" hidden><button class="line" id="recgo">Record my trip</button><button id="recdrop" hidden>Discard</button><p id="recnote"></p></div>
   <button class="line" id="build">Build trip from photos</button><input id="buildfiles" type="file" accept="image/*" multiple hidden>
   <ol id="list"></ol><input id="files" type="file" accept="image/*" multiple hidden>
   <button class="line" id="add">Add a place</button>
@@ -89,6 +91,7 @@ fieldset{border:0;padding:0;margin:0}legend{padding:0;font-weight:500;margin-bot
   <div id="opts">
     <label class="f">Title on the video<input id="title" maxlength="60" autocomplete="off"></label>
     <fieldset><legend>Look</legend><div class="seg" data-k="style"><label><input type="radio" name="style" value="classic" id="l1">Classic</label><label><input type="radio" name="style" value="cinematic" id="l2">Cinematic</label><label><input type="radio" name="style" value="postcard" id="l3">Retro postcard</label><label><input type="radio" name="style" value="minimal" id="l4">Minimal</label></div></fieldset>
+    <fieldset><legend>Video shape</legend><div class="seg" data-k="shape"><label><input type="radio" name="shape" value="tall" id="v1">Tall (Reels, TikTok)</label><label><input type="radio" name="shape" value="square" id="v2">Square</label><label><input type="radio" name="shape" value="wide" id="v3">Landscape (YouTube)</label></div></fieldset>
     <fieldset><legend>Pace</legend><div class="seg" data-k="pace"><label><input type="radio" name="pace" value="quick" id="p1">Quick</label><label><input type="radio" name="pace" value="normal" id="p2">Normal</label><label><input type="radio" name="pace" value="slow" id="p3">Relaxed</label></div></fieldset>
     <fieldset><legend>Distances</legend><div class="seg" data-k="unit"><label><input type="radio" name="unit" value="km" id="u1">Kilometres</label><label><input type="radio" name="unit" value="mi" id="u2">Miles</label></div></fieldset>
     <fieldset><legend>Route colour</legend><div class="seg sw" data-k="color" id="sw"></div></fieldset>

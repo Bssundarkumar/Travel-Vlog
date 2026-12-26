@@ -1,6 +1,11 @@
 // Trip timeline and drawing. All sizes are in pixels on a 1080 x 1920 frame.
 const Engine = (() => {
-  const T = THREE, R = Math.PI / 180, FW = 1080, FH = 1920, FOV = 30 * R, D = 1 / (2 * Math.tan(FOV / 2) * FW / FH);
+  const T = THREE, R = Math.PI / 180, FOV = 30 * R;
+  // Frame shapes. Sizes and positions were laid out for the tall 1080 x 1920 frame; Z shrinks type and prints on the
+  // shorter frames, and yt / yb place things the same distance from the top or the bottom as on the tall frame.
+  const SHAPES = { tall: [1080, 1920], square: [1080, 1080], wide: [1920, 1080] };
+  let FW = 1080, FH = 1920, D = 1 / (2 * Math.tan(FOV / 2) * FW / FH), Z = 1;
+  const yt = v => v * Z, yb = v => FH - (1920 - v) * Z;
   const TILT = .66, VT = .86; // map tilt, vehicle camera tilt (from straight down)
   const mx = lng => lng / 360 + .5, my = lat => .5 - Math.asinh(Math.tan(Math.max(-84, Math.min(84, lat)) * R)) / (2 * Math.PI);
   const cl = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x)), ss = (a, b, x) => { const t = cl((x - a) / (b - a)); return t * t * (3 - 2 * t); }, mix = (a, b, t) => a + (b - a) * t;
@@ -25,6 +30,7 @@ const Engine = (() => {
   const gl = document.createElement('canvas'), ren = new T.WebGLRenderer({ canvas: gl, antialias: true, alpha: true, preserveDrawingBuffer: true });
   ren.autoClear = false; ren.shadowMap.enabled = true; ren.shadowMap.type = T.PCFSoftShadowMap;
   const map = new T.Scene(), mcam = new T.PerspectiveCamera(30, FW / FH, .01, 60), quad = new T.PlaneGeometry(1, 1);
+  function shape(name) { const [w, h] = SHAPES[name] || SHAPES.tall; if (w === FW && h === FH) return; FW = w; FH = h; D = 1 / (2 * Math.tan(FOV / 2) * FW / FH); Z = Math.min(1, FH / 1920 * 1.45); mcam.aspect = FW / FH; mcam.updateProjectionMatrix(); gm.uniforms.fr.value.set(FW, FH); }
   const vs = new T.Scene(), vcam = new T.OrthographicCamera(-1.1, 1.1, 1.1, -1.1, .1, 20), rig = new T.Group();
   vcam.up.set(0, 0, 1); vcam.position.set(0, -6 * Math.sin(VT), 6 * Math.cos(VT)); vcam.lookAt(0, 0, 0); vs.add(rig);
   vs.add(new T.HemisphereLight('#dcefff', '#7a6a55', 1.7)); const sun = new T.DirectionalLight('#fff3df', 3.1); sun.position.set(-2.2, -1.4, 4); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.radius = 5; sun.shadow.bias = -.002;
@@ -87,11 +93,11 @@ const Engine = (() => {
 
   /* ---------- globe for the opening ---------- */
   const gs = new T.Scene(), gcam = new T.OrthographicCamera(-.5, .5, .5, -.5, 0, 2), white = new T.DataTexture(new Uint8Array([13, 44, 82, 255]), 1, 1); white.needsUpdate = true;
-  const gm = new T.ShaderMaterial({ transparent: true, depthTest: false, uniforms: { m: { value: [white, white, white, white] }, c: { value: new T.Vector2() }, R: { value: 430 }, k: { value: 1 }, g: { value: GAIN }, ...TONE },
+  const gm = new T.ShaderMaterial({ transparent: true, depthTest: false, uniforms: { m: { value: [white, white, white, white] }, c: { value: new T.Vector2() }, fr: { value: new T.Vector2(1080, 1920) }, R: { value: 430 }, k: { value: 1 }, g: { value: GAIN }, ...TONE },
     vertexShader: 'varying vec2 u;void main(){u=uv-.5;gl_Position=vec4(position.xy*2.,0.,1.);}',
-    fragmentShader: `varying vec2 u;uniform sampler2D m[4];uniform vec2 c;uniform float R,k,g;${GRADE}
+    fragmentShader: `varying vec2 u;uniform sampler2D m[4];uniform vec2 c,fr;uniform float R,k,g;${GRADE}
 float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-void main(){vec2 p=u*vec2(1080.,1920.);float r=length(p)/R;vec3 o=mix(vec3(.008,.03,.07),vec3(.03,.09,.17),1.-abs(u.y)*1.6);
+void main(){vec2 p=u*fr;float r=length(p)/R;vec3 o=mix(vec3(.008,.03,.07),vec3(.03,.09,.17),1.-abs(u.y)*1.6);
 vec2 q=floor(p/9.);float s=h(q);if(s>.9965)o+=smoothstep(3.2,.4,length(fract(p/9.)*9.-4.5))*(s-.9965)*240.;
 o+=vec3(.16,.42,.75)*exp(-max(r-1.,0.)*9.)*.9;float e=smoothstep(1.,1.-2./R,r);
 if(r<1.){vec2 d=p/R;float z=sqrt(max(0.,1.-dot(d,d))),y=d.y*cos(c.y)+z*sin(c.y),w=z*cos(c.y)-d.y*sin(c.y);
@@ -110,8 +116,18 @@ gl_FragColor=vec4(o,k);}` });
 
   /* ---------- timeline ---------- */
   const VERB = { plane: 'by plane', car: 'by car', bus: 'by bus', train: 'by train', bike: 'by motorbike', ship: 'by ship', walk: 'on foot' };
-  function build(trip) { // {title, unit, pace, color, stops:[{name,sub,lng,lat}], legs:[{mode,path,km}]}
-    const stops = [], legs = []; let off = 0;
+  const SPEED = { plane: 700, car: 70, bus: 55, train: 90, bike: 60, ship: 30, walk: 4.5 }; // km/h, for an estimate when no times were recorded
+  const flag = cc => /^[A-Za-z]{2}$/.test(cc || '') ? String.fromCodePoint(...[...cc.toUpperCase()].map(c => 0x1F1E6 + c.charCodeAt(0) - 65)) : '';
+  function stats(trip, legs, stops) { // the end card's extra line: time travelling, the longest journey, flags
+    let h = 0; legs.forEach(l => h += l.hours ?? (l.km / (SPEED[l.mode] || 60) + (l.mode === 'plane' ? 1.5 : 0)));
+    const i = legs.reduce((a, l, j) => l.km > legs[a].km ? j : a, 0), H = h < 1 ? `${Math.max(1, Math.round(h * 60))} min` : h < 48 ? `${Math.round(h)} h` : `${Math.round(h / 24)} days`;
+    const firstDay = stops.find(s => s.at)?.at, lastDay = [...stops].reverse().find(s => s.at)?.at, days = firstDay && lastDay ? Math.floor(lastDay / 864e5) - Math.floor(firstDay / 864e5) + 1 : 0;
+    return { flags: [...new Set(stops.map(s => flag(s.cc)).filter(Boolean))].join(' '), line: [days > 1 ? `${days} days` : '', `${legs.some(l => l.hours) ? '' : 'about '}${H} on the way`, legs.length > 1 ? `longest: ${stops[i].name} → ${stops[i + 1].name}` : ''].filter(Boolean).join('   ·   ') };
+  }
+  // "Day 2 · Tue 3 Jun" over a place's sign, when the trip knows when you got there (times are local wall-clock, kept as UTC)
+  const dayOf = (s, t0) => s.at && t0 ? `Day ${Math.floor(s.at / 864e5) - Math.floor(t0 / 864e5) + 1} · ${new Date(s.at).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })}` : '';
+  function build(trip) { // {title, unit, pace, color, shape, stops:[{name,sub,lng,lat,at}], legs:[{mode,path,km,hours}]}
+    shape(trip.shape); const stops = [], legs = []; let off = 0;
     trip.legs.forEach((l, i) => {
       const xs = [], ys = [], ds = [0], p = l.path; let sh = i ? Math.round(legs[i - 1].xs.at(-1) - mx(p[0])) : 0;
       for (let j = 0; j < p.length; j += 2) { xs.push(mx(p[j]) + sh); ys.push(my(p[j + 1])); if (j) ds.push(ds.at(-1) + Math.hypot(xs.at(-1) - xs.at(-2), ys.at(-1) - ys.at(-2))); }
@@ -136,7 +152,8 @@ gl_FragColor=vec4(o,k);}` });
     const cc = new Set(trip.stops.map(s => s.cc).filter(Boolean));
     const eW = cl(Math.max((X1 - X0) * 1.5, (Y1 - Y0) * 1.45), oW * .9, 1.15), end = { x: all.x, y: all.y + eW * .27, W: eW, p: .1 };
     legs.forEach((l, i) => { const a = ph.find(p => p.type === 'leg' && p.i === i).a; l.shots.forEach(s => s.T = a + s.t); });
-    return { ...trip, stops, legs, all, end, PH, SH, mem: {}, ph, dur: t, countries: cc.size, km: legs.reduce((a, l) => a + l.km, 0), arrive: stops.map((s, i) => ph.find(p => p.type === 'stop' && p.i === i).a) };
+    const t0 = stops.find(s => s.at)?.at; if (stops.filter(s => s.at).length > 1) stops.forEach(s => s.day = dayOf(s, t0));
+    return { ...trip, stats: stats(trip, legs, stops), stops, legs, all, end, PH, SH, mem: {}, ph, dur: t, countries: cc.size, km: legs.reduce((a, l) => a + l.km, 0), arrive: stops.map((s, i) => ph.find(p => p.type === 'stop' && p.i === i).a) };
   }
   const ease = u => ss(.03, .97, u) * .72 + cl((u - .03) / .94) * .28;
   // The vehicle all but stops while a photo is up. This works out, per 1/60 s of video, how far the drive has got.
@@ -188,11 +205,11 @@ gl_FragColor=vec4(o,k);}` });
   function pin(g, q, color, r = 13) { g.beginPath(); g.arc(q[0], q[1], r + 5, 0, 7); g.fillStyle = '#fff'; g.fill(); g.beginPath(); g.arc(q[0], q[1], r, 0, 7); g.fillStyle = color; g.fill(); }
   const shadowText = (g, s, x, y) => { g.lineJoin = 'round'; g.strokeStyle = 'rgba(0,18,28,.72)'; g.lineWidth = 9; g.strokeText(s, x, y); g.fillStyle = '#fff'; g.fillText(s, x, y); };
   function plate(g, q, s, k, color) { // the big sign at a stop
-    if (k <= .01) return; g.save(); g.globalAlpha *= cl(k * 1.4); g.translate(cl(q[0], 330, FW - 330), q[1] - 46); g.scale(k, k);
+    if (k <= .01) return; g.save(); g.globalAlpha *= cl(k * 1.4); g.translate(cl(q[0], 330, FW - 330), q[1] - 46 * Z); g.scale(k * Z, k * Z);
     const name = upper(s.name), z = fitText(g, name, 700, 92, 860, 48), w1 = g.measureText(name).width; g.font = F(500, 42); const sub = s.sub || '', w2 = g.measureText(sub).width, w = Math.max(w1, w2) + 84, h = z * .98 + (sub ? 56 : 0) + 38, x = cl(-w / 2, 40 - cl(q[0], 330, FW - 330), FW - 40 - w - cl(q[0], 330, FW - 330));
     const px = q[0] - cl(q[0], 330, FW - 330); g.shadowColor = ST.flat ? 'transparent' : 'rgba(0,14,24,.45)'; g.shadowBlur = 34 * S; g.shadowOffsetY = 10 * S; g.fillStyle = ST.sign[0]; rr(g, x, -h - 24, w, h, ST.flat ? 6 : ST.paper ? 4 : 20); g.fill(); g.shadowColor = 'transparent';
     g.beginPath(); g.moveTo(px - 24, -25); g.lineTo(px + 24, -25); g.lineTo(px, 12); g.fill();
-    g.fillStyle = ST.sign[1]; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.font = F(700, z); g.fillText(name, x + w / 2, -h - 24 + 16 + z * .82); if (sub) { g.font = F(500, 42); g.fillStyle = ST.sign[2]; g.fillText(sub, x + w / 2, -48); } g.restore();
+    g.fillStyle = ST.sign[1]; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.font = F(700, z); g.fillText(name, x + w / 2, -h - 24 + 16 + z * .82); if (sub) { g.font = F(500, 42); g.fillStyle = ST.sign[2]; g.fillText(sub, x + w / 2, -48); } if (s.day) { g.font = F(600, 38); shadowText(g, upper(s.day), x + w / 2, -h - 24 - 18); } g.restore();
   }
   function names(g, c, list, tl, max = 44, box = [], t = 0) { // small labels: never overlap, glide to a new side, fade in and out
     const jump = Math.abs(t - (tl.mem.t ?? -9)) > .25, r = tl.mem.t === t ? 0 : jump ? 1 : .16; tl.mem.t = t;
@@ -200,7 +217,7 @@ gl_FragColor=vec4(o,k);}` });
     const seen = new Set(), out = [];
     for (const s of list) { const m = tl.mem[s.i] ||= { a: 0 }; let to = null; g.font = F(600, max);
       const w = g.measureText(s.name).width + 10, h = max * 1.05;
-      if (s.q && !seen.has(s.name) && (s.a ?? 1) > .02) { const [x, y] = s.q, O = [[26, -h / 2], [-26 - w, -h / 2], [-w / 2, -26 - h], [-w / 2, 26]], ok = ([p, q]) => { const a = x + p, b = y + q; return a > 24 && a + w < FW - 24 && b > 150 && b + h < FH - 60 && !box.some(k => a < k[0] + k[2] && a + w > k[0] && b < k[1] + k[3] && b + h > k[1]); };
+      if (s.q && !seen.has(s.name) && (s.a ?? 1) > .02) { const [x, y] = s.q, O = [[26, -h / 2], [-26 - w, -h / 2], [-w / 2, -26 - h], [-w / 2, 26]], ok = ([p, q]) => { const a = x + p, b = y + q; return a > 24 && a + w < FW - 24 && b > 150 * Z + ST.bars * Z && b + h < FH - 60 - ST.bars * Z && !box.some(k => a < k[0] + k[2] && a + w > k[0] && b < k[1] + k[3] && b + h > k[1]); };
         const n = !jump && m.n !== undefined && ok(O[m.n]) ? m.n : O.findIndex(ok); if (n >= 0) { to = O[n]; m.n = n; box.push([x + to[0], y + to[1], w, h]); seen.add(s.name); } }
       if (to) { if (m.a < .03 || jump) [m.x, m.y] = to; else { m.x = mix(m.x, to[0], r); m.y = mix(m.y, to[1], r); } }
       m.a = mix(m.a, to ? 1 : 0, jump ? 1 : r); if (s.q) out.push([s, m, h]); }
@@ -209,21 +226,21 @@ gl_FragColor=vec4(o,k);}` });
   // a photo is { load(): Promise, get(): image or null }, so only the ones near the playhead sit in memory
   const soon = (tl, p, t) => p.type === 'leg' ? tl.legs[p.i].shots.filter(s => t > s.T - .4 && t < s.T + tl.SH).map(s => s.pic) : (p.type === 'stop' && tl.stops[p.i].pics || []).filter((_, i) => t > p.a + .3 + (i - 1) * tl.PH);
   // a photo from the road: a print beside the spot, tied to it by a line; it leaves a small round picture behind
-  function roadBox(q) { const up = q[1] > 800; return { x: cl(q[0], 350, FW - 350), y: cl(q[1] + (up ? -430 : 430), 470, 1080) }; }
+  function roadBox(q) { const up = q[1] > yt(800); return { x: cl(q[0], 350 * Z, FW - 350 * Z), y: cl(q[1] + (up ? -430 : 430) * Z, yt(470), FH - 840 * Z) }; }
   function roadShot(g, q, s, a) { // a: 0..1 through its time on screen
-    const im = s.pic.get(); if (!im) return void s.pic.load(); const o = ss(.8, 1, a), f = ss(0, .24, a) * (1 - o), k = mix(.08, 1, f), b = roadBox(q), ar = im.width / im.height, w = Math.min(600, 600 * ar), h = w / ar, x = mix(q[0], b.x, f), y = mix(q[1], b.y, f);
+    const im = s.pic.get(); if (!im) return void s.pic.load(); const o = ss(.8, 1, a), f = ss(0, .24, a) * (1 - o), k = mix(.08, 1, f), b = roadBox(q), ar = im.width / im.height, w = Math.min(600, 600 * ar) * Z, h = w / ar, x = mix(q[0], b.x, f), y = mix(q[1], b.y, f);
     g.save(); g.globalAlpha = f; g.beginPath(); g.moveTo(q[0], q[1]); g.lineTo(x, y); g.strokeStyle = 'rgba(0,16,24,.35)'; g.lineWidth = 12; g.stroke(); g.strokeStyle = '#fff'; g.lineWidth = 6; g.stroke(); g.globalAlpha = cl(a / .06) * (1 - ss(.94, 1, a));
     g.translate(x, y); g.rotate((s.d * 1e5 | 0) % 2 ? .035 * f : -.035 * f); g.scale(k, k); g.shadowColor = 'rgba(0,10,20,.5)'; g.shadowBlur = 40 * S; g.shadowOffsetY = 14 * S; g.fillStyle = '#fff'; g.fillRect(-w / 2 - 18, -h / 2 - 18, w + 36, h + 36); g.shadowColor = 'transparent'; const z = 1 + .04 * a; g.drawImage(im, im.width * (1 - 1 / z) / 2, im.height * (1 - 1 / z) / 2, im.width / z, im.height / z, -w / 2, -h / 2, w, h); g.restore();
   }
   function marks(g, c, tl, t, r = 27) { for (const l of tl.legs) for (const s of l.shots) { const k = ss(s.T + tl.SH * .84, s.T + tl.SH, t); if (!k) continue; const q = project(c, s.x, s.y); if (!q || q[0] < -40 || q[0] > FW + 40 || q[1] < -40 || q[1] > FH + 40) continue;
     g.save(); g.globalAlpha = k; g.beginPath(); g.arc(q[0], q[1], (r + 5) * k, 0, 7); g.fillStyle = '#fff'; g.fill(); g.beginPath(); g.arc(q[0], q[1], r * k, 0, 7); g.clip(); g.drawImage(s.pic.thumb, q[0] - r, q[1] - r, r * 2, r * 2); g.restore(); } }
   function photos(g, c, s, x, T1, PH) { // prints fly out of the pin, stack up, then slip back into it
-    const q = project(c, s.x, s.y) || [FW / 2, 1330], out = ss(T1 - .7, T1 - .12, x), o3 = out * out;
-    s.pics.forEach((ph, i) => { const a = x - .5 - i * PH; if (a <= 0) return; const im = ph.get(); if (!im) return void ph.load(); const e = ss(0, .62, a), k = mix(.12, 1, e) * mix(1, .1, o3), f = e * (1 - o3), ar = im.width / im.height, w = Math.min(800, 860 * ar), h = w / ar, rot = [-.055, .04, -.02][i % 3] * f + (1 - e) * (i % 2 ? -.3 : .3);
-      const cx = mix(q[0], FW / 2 + [0, 14, -12][i % 3], f), cy = mix(q[1], 640 + [0, 10, -8][i % 3], f), last = i === s.pics.length - 1, dim = last ? 0 : .28 * ss(0, .5, x - .5 - (i + 1) * PH);
-      const cap = ph.caption ? 96 : 0, paper = ST.frame || '#fff';
+    const q = project(c, s.x, s.y) || [FW / 2, yb(1330)], out = ss(T1 - .7, T1 - .12, x), o3 = out * out;
+    s.pics.forEach((ph, i) => { const a = x - .5 - i * PH; if (a <= 0) return; const im = ph.get(); if (!im) return void ph.load(); const e = ss(0, .62, a), k = mix(.12, 1, e) * mix(1, .1, o3), f = e * (1 - o3), ar = im.width / im.height, w = Math.min(800, 860 * ar) * Z, h = w / ar, rot = [-.055, .04, -.02][i % 3] * f + (1 - e) * (i % 2 ? -.3 : .3);
+      const cx = mix(q[0], FW / 2 + [0, 14, -12][i % 3], f), cy = mix(q[1], yt(640) + [0, 10, -8][i % 3], f), last = i === s.pics.length - 1, dim = last ? 0 : .28 * ss(0, .5, x - .5 - (i + 1) * PH);
+      const cap = ph.caption ? 96 * Z : 0, paper = ST.frame || '#fff';
       g.save(); g.globalAlpha = cl(a / .22) * (1 - ss(.8, 1, out)); g.translate(cx, cy - cap / 2); g.rotate(rot); g.scale(k, k); g.shadowColor = 'rgba(0,10,20,.5)'; g.shadowBlur = 46 * S; g.shadowOffsetY = 16 * S; g.fillStyle = paper; g.fillRect(-w / 2 - 22, -h / 2 - 22, w + 44, h + 44 + cap); g.shadowColor = 'transparent';
-      if (cap) { g.fillStyle = ST.ink; g.textAlign = 'center'; g.textBaseline = 'middle'; let z = ST.paper ? 60 : 50; do g.font = `${ST.paper ? 400 : 600} ${z}px ${ST.cap}, "Barlow Condensed", cursive`; while (g.measureText(ph.caption).width > w - 20 && (z -= 2) > 26); g.fillText(ph.caption, 0, h / 2 + 22 + cap / 2 - 8); }
+      if (cap) { g.fillStyle = ST.ink; g.textAlign = 'center'; g.textBaseline = 'middle'; let z = (ST.paper ? 60 : 50) * Z; do g.font = `${ST.paper ? 400 : 600} ${z}px ${ST.cap}, "Barlow Condensed", cursive`; while (g.measureText(ph.caption).width > w - 20 && (z -= 2) > 26); g.fillText(ph.caption, 0, h / 2 + 22 + cap / 2 - 8); }
       const z = 1 + .035 * a / (PH + 1), sw = im.width / z, sh = im.height / z; g.drawImage(im, (im.width - sw) / 2, (im.height - sh) / 2, sw, sh, -w / 2, -h / 2, w, h); if (ph.credit) credit(g, ph.credit, w, h); if (dim) { g.fillStyle = `rgba(2,20,34,${dim})`; g.fillRect(-w / 2, -h / 2, w, h); } g.restore(); });
   }
   function credit(g, text, w, h) { // the photographer and licence, small along the bottom of the print
@@ -248,22 +265,26 @@ gl_FragColor=vec4(o,k);}` });
   }
   function hud(g, tl, l, p, u, d) {
     const k = ss(.02, .12, u) * (1 - ss(.9, .99, u)); if (!k) return; const a = tl.stops[p.i].name, b = tl.stops[p.i + 1].name;
-    g.save(); g.globalAlpha = k; g.translate(0, (1 - k) * 30); g.textAlign = 'center'; g.textBaseline = 'alphabetic'; const s = `${a} → ${b}`; fitText(g, s, 600, 54, 900, 34); shadowText(g, s, FW / 2, 1462);
-    g.font = F(700, 132); shadowText(g, dist(tl, l.km * d / l.len), FW / 2, 1586); g.font = F(500, 46); shadowText(g, VERB[l.mode], FW / 2, 1646); g.restore();
+    g.save(); g.globalAlpha = k; g.translate(FW / 2, (1 - k) * 30); g.scale(Z, Z); const Y = v => (yb(v) - FH / 2) / Z + FH / 2 / Z; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; const s = `${a} → ${b}`; fitText(g, s, 600, 54, 900, 34); shadowText(g, s, 0, Y(1462));
+    g.font = F(700, 132); shadowText(g, dist(tl, l.km * d / l.len), 0, Y(1586)); g.font = F(500, 46); shadowText(g, VERB[l.mode], 0, Y(1646)); g.restore();
   }
   const lines = (g, s, max, n) => { const w = s.split(/\s+/), o = ['']; for (const x of w) { const c = (o.at(-1) + ' ' + x).trim(); if (g.measureText(c).width > max && o.at(-1) && o.length < n) o.push(x); else o[o.length - 1] = c; } return o; };
   function titleCard(g, tl, k) {
-    if (k <= 0) return; g.save(); g.globalAlpha = k; const gr = g.createLinearGradient(0, 0, 0, 820); gr.addColorStop(0, 'rgba(2,14,28,.72)'); gr.addColorStop(.6, 'rgba(2,14,28,.5)'); gr.addColorStop(1, 'rgba(2,14,28,0)'); g.fillStyle = gr; g.fillRect(0, 0, FW, 820);
+    if (k <= 0) return; g.save(); g.globalAlpha = k; const gr = g.createLinearGradient(0, 0, 0, yt(820)); gr.addColorStop(0, 'rgba(2,14,28,.72)'); gr.addColorStop(.6, 'rgba(2,14,28,.5)'); gr.addColorStop(1, 'rgba(2,14,28,0)'); g.fillStyle = gr; g.fillRect(0, 0, FW, yt(820)); g.translate(FW / 2, 0); g.scale(Z, Z);
     g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillStyle = '#fff'; let z = 150, L; do { g.font = F(700, z); L = lines(g, upper(tl.title), 900, 3); } while ((L.length > 2 && z > 104 || L.some(s => g.measureText(s).width > 940)) && (z -= 6) > 50);
-    const y = 372 - (L.length - 1) * z * .47; L.forEach((s, i) => g.fillText(s, FW / 2, y + i * z * .95 + z * .3)); const a = `${tl.stops[0].name} to ${tl.stops.at(-1).name}`; g.font = F(500, 56); g.fillText(tl.stops[0].name !== tl.stops.at(-1).name && a.length < 38 ? a : `${tl.legs.length} ${tl.legs.length === 1 ? 'journey' : 'journeys'}`, FW / 2, y + (L.length - 1) * z * .95 + z * .3 + 84); g.restore();
+    const y = 372 - (L.length - 1) * z * .47; L.forEach((s, i) => g.fillText(s, 0, y + i * z * .95 + z * .3)); const a = `${tl.stops[0].name} to ${tl.stops.at(-1).name}`; g.font = F(500, 56); g.fillText(tl.stops[0].name !== tl.stops.at(-1).name && a.length < 38 ? a : `${tl.legs.length} ${tl.legs.length === 1 ? 'journey' : 'journeys'}`, 0, y + (L.length - 1) * z * .95 + z * .3 + 84); g.restore();
   }
   function endCard(g, tl, u) {
-    const k = ss(.34, .48, u); if (!k) return; g.save(); g.globalAlpha = k; const gr = g.createLinearGradient(0, 880, 0, FH); gr.addColorStop(0, 'rgba(2,20,34,0)'); gr.addColorStop(.36, 'rgba(2,20,34,.82)'); gr.addColorStop(1, 'rgba(2,20,34,.95)'); g.fillStyle = gr; g.fillRect(0, 880, FW, FH - 880);
-    g.translate(0, (1 - k) * 40); g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillStyle = '#fff'; fitText(g, upper(tl.title), 600, 74, 920, 40); g.fillText(upper(tl.title), FW / 2, 1262);
-    const n = tl.km * ss(.38, .66, u); fitText(g, dist(tl, tl.km), 700, 220, 960); g.fillText(dist(tl, n), FW / 2, 1460);
-    const pl = (n, a, b = a + 's') => `${n} ${n === 1 ? a : b}`, places = new Set(tl.stops.map(s => s.name)).size, bits = [pl(places, 'place'), pl(tl.legs.length, 'journey')]; if (tl.countries > 1) bits.splice(1, 0, pl(tl.countries, 'country', 'countries')); g.font = F(500, 58); g.fillText(bits.join('   ·   '), FW / 2, 1552);
-    g.font = F(500, 32); g.fillStyle = 'rgba(255,255,255,.75)'; g.fillText('Satellite map: NASA Earth Observatory, Blue Marble', FW / 2, 1690); g.restore();
+    const k = ss(.34, .48, u); if (!k) return; g.save(); g.globalAlpha = k; const top = yb(880), gr = g.createLinearGradient(0, top, 0, FH); gr.addColorStop(0, 'rgba(2,20,34,0)'); gr.addColorStop(.36, 'rgba(2,20,34,.82)'); gr.addColorStop(1, 'rgba(2,20,34,.95)'); g.fillStyle = gr; g.fillRect(0, top, FW, FH - top);
+    g.translate(FW / 2, (1 - k) * 40 + FH); g.scale(Z, Z); const Y = v => v - 1920; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillStyle = '#fff';
+    if (tl.stats?.flags) { g.font = `64px "Apple Color Emoji", system-ui`; g.fillText(tl.stats.flags, 0, Y(1170)); }
+    fitText(g, upper(tl.title), 600, 74, 920, 40); g.fillText(upper(tl.title), 0, Y(1262));
+    const n = tl.km * ss(.38, .66, u); fitText(g, dist(tl, tl.km), 700, 220, 960); g.fillText(dist(tl, n), 0, Y(1460));
+    const pl = (n, a, b = a + 's') => `${n} ${n === 1 ? a : b}`, places = new Set(tl.stops.map(s => s.name)).size, bits = [pl(places, 'place'), pl(tl.legs.length, 'journey')]; if (tl.countries > 1) bits.splice(1, 0, pl(tl.countries, 'country', 'countries')); g.font = F(500, 58); g.fillText(bits.join('   ·   '), 0, Y(1552));
+    if (tl.stats?.line) { g.globalAlpha = k * ss(.5, .62, u); fitText(g, tl.stats.line, 500, 42, 960, 28); g.fillText(tl.stats.line, 0, Y(1628)); g.globalAlpha = k; }
+    g.font = F(500, 32); g.fillStyle = 'rgba(255,255,255,.75)'; g.fillText('Satellite map: NASA Earth Observatory, Blue Marble', 0, Y(1720)); g.restore();
   }
+
 
   function draw(cv, tl, t) { // returns how many map tiles were still loading
     if (!have || lost) return 1; look(tl.style); const g = cv.getContext('2d'), { p, u, cam: c, d } = state(tl, t), G = globeA(c); let miss = 0; if (G < 1) miss = drawMap(c, cv.width); else { ren.setViewport(0, 0, gl.width, gl.height); ren.setScissorTest(false); ren.setClearColor('#0d2c52', 1); ren.clear(); } if (G > 0) miss += drawGlobe(c, G);
@@ -271,8 +292,8 @@ gl_FragColor=vec4(o,k);}` });
     if (!G) for (const [y, d] of [[0, 1], [1, -1]]) { // fade out where the map ends near the poles
       const a = project(c, c.x, y), b = project(c, c.x, y + d * .13); if (!a || !b || a[1] * d < -FH * (d < 0) - 1) continue;
       const h = g.createLinearGradient(0, a[1], 0, b[1]); h.addColorStop(0, '#0d2c52'); h.addColorStop(.12, '#0d2c52'); h.addColorStop(1, 'rgba(13,44,82,0)'); g.fillStyle = h; g.fillRect(0, Math.min(a[1] - 3 * d, b[1]), FW, Math.abs(b[1] - a[1]) + 3); }
-    if (c.p > .2) { const h = g.createLinearGradient(0, 0, 0, 620); h.addColorStop(0, `rgba(190,220,240,${.42 * ss(.2, .6, c.p)})`); h.addColorStop(1, 'rgba(190,220,240,0)'); g.fillStyle = h; g.fillRect(0, 0, FW, 620); }
-    if (p.type === 'leg') { const k = ss(0, .1, u) * (1 - ss(.92, 1, u)); if (k) { const h = g.createLinearGradient(0, 1250, 0, FH); h.addColorStop(0, 'rgba(2,20,34,0)'); h.addColorStop(1, `rgba(2,20,34,${.72 * k})`); g.fillStyle = h; g.fillRect(0, 1250, FW, 670); } }
+    if (c.p > .2) { const h = g.createLinearGradient(0, 0, 0, yt(620)); h.addColorStop(0, `rgba(190,220,240,${.42 * ss(.2, .6, c.p)})`); h.addColorStop(1, 'rgba(190,220,240,0)'); g.fillStyle = h; g.fillRect(0, 0, FW, yt(620)); }
+    if (p.type === 'leg') { const k = ss(0, .1, u) * (1 - ss(.92, 1, u)); if (k) { const y0 = yb(1250), h = g.createLinearGradient(0, y0, 0, FH); h.addColorStop(0, 'rgba(2,20,34,0)'); h.addColorStop(1, `rgba(2,20,34,${.72 * k})`); g.fillStyle = h; g.fillRect(0, y0, FW, FH - y0); } }
     const cur = p.type === 'leg' ? p.i : p.type === 'stop' ? p.i - 1 : p.type === 'outro' ? tl.legs.length : -1;
     tl.legs.forEach((l, i) => { if (i < cur || (p.type === 'stop' && i === cur)) solid(g, c, l, 0, l.len, tl.color, p.type === 'outro' ? mix(1, .72, ss(0, .4, u)) : 1); });
     if (p.type === 'leg') { const l = tl.legs[p.i]; g.setLineDash([2, 24]); track(g, c, l, d, l.len); g.strokeStyle = `rgba(255,255,255,${.8 * ss(0, .09, u)})`; g.lineWidth = 8; g.stroke(); g.setLineDash([]); if (d > 0) solid(g, c, l, 0, d, tl.color); }
@@ -284,14 +305,14 @@ gl_FragColor=vec4(o,k);}` });
     const seg = tl.stops.map((s, i) => tl.ph.find(q => q.type === 'stop' && q.i === i));
     const shown = tl.stops.map((s, i) => { const k = back((t - seg[i].a + (i ? .3 : .45)) / .5) * (1 - ss(0, .4, t - seg[i].b)); return { ...s, i, k, a: 1 - cl(k * 1.6) }; });
     if (p.type === 'leg' || p.type === 'stop') { const leg = p.type === 'leg', near = shown.filter(s => s.k > .01 && Math.abs(s.i - p.i) < 2), busy = [];
-      if (leg) { const l = tl.legs[p.i], v = at(l, d), q = project(c, v.x, v.y, alt(l, d) / c.W), n = shown[p.i + 1]; busy.push([110, 1400, 860, 270]); live.forEach(({ q }) => { const b = roadBox(q); busy.push([b.x - 330, b.y - 330, 660, 660]); }); if (q) { busy.push([q[0] - 105, q[1] - 90, 210, 160]); for (const s of shown) { const o = project(c, s.x, s.y); if (o) s.a *= ss(110, 230, Math.hypot(o[0] - q[0], o[1] - q[1])); } } n.pa = ss(0, .09, u); n.a = Math.min(n.a, n.pa); }
-      if (!leg && tl.stops[p.i].pics?.length) busy.push([90, 160, 900, 960]);
+      if (leg) { const l = tl.legs[p.i], v = at(l, d), q = project(c, v.x, v.y, alt(l, d) / c.W), n = shown[p.i + 1]; busy.push([FW / 2 - 430 * Z, yb(1400), 860 * Z, 270 * Z]); live.forEach(({ q }) => { const b = roadBox(q); busy.push([b.x - 330 * Z, b.y - 330 * Z, 660 * Z, 660 * Z]); }); if (q) { busy.push([q[0] - 105, q[1] - 90, 210, 160]); for (const s of shown) { const o = project(c, s.x, s.y); if (o) s.a *= ss(110, 230, Math.hypot(o[0] - q[0], o[1] - q[1])); } } n.pa = ss(0, .09, u); n.a = Math.min(n.a, n.pa); }
+      if (!leg && tl.stops[p.i].pics?.length) busy.push([FW / 2 - 450 * Z, yt(160), 900 * Z, 960 * Z]);
       names(g, c, shown.filter(s => s.i <= p.i + (leg ? 1 : 0)).reverse(), tl, 44, busy, t); near.forEach(s => s.q && pin(g, s.q, tl.color, 11 + 4 * cl(s.k)));
       if (leg) vehicle(g, c, tl.legs[p.i], d, ss(0, .5, u * tl.legs[p.i].base), t); else if (p.i) vehicle(g, c, tl.legs[p.i - 1], tl.legs[p.i - 1].len, 1 - ss(0, .45, t - p.a), t);
       near.forEach(s => s.q && plate(g, s.q, s, s.k, tl.color)); live.forEach(({ s, q, a }) => { pin(g, q, '#0c2b30', 9 * cl(a * 8) * cl((1 - a) * 8)); roadShot(g, q, s, a); });
       if (leg) hud(g, tl, tl.legs[p.i], p, u, d); else if (tl.stops[p.i].pics?.length) photos(g, c, tl.stops[p.i], t - p.a, p.b - p.a, tl.PH); }
     if (p.type === 'intro' && G < .5) { const s = shown[0]; s.q = project(c, s.x, s.y); pin(g, s.q, tl.color, 15 * (1 - G * 2)); plate(g, s.q, s, s.k, tl.color); }
-    if (p.type === 'outro') { names(g, c, shown, tl, 42, u > .3 ? [[0, 1150, FW, 800]] : [], t); const s = shown.at(-1); if (s.k > .01 && s.q) plate(g, s.q, s, s.k, tl.color); endCard(g, tl, u); }
+    if (p.type === 'outro') { names(g, c, shown, tl, 42, u > .3 ? [[0, yb(1150), FW, FH]] : [], t); const s = shown.at(-1); if (s.k > .01 && s.q) plate(g, s.q, s, s.k, tl.color); endCard(g, tl, u); }
     finish(g);
     return miss;
   }
@@ -300,8 +321,8 @@ gl_FragColor=vec4(o,k);}` });
     if (ST.vignette) { const v = g.createRadialGradient(FW / 2, FH / 2, FH * .3, FW / 2, FH / 2, FH * .72); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, `rgba(${ST.paper ? '60,34,10' : '0,0,0'},${ST.vignette})`); g.fillStyle = v; g.fillRect(0, 0, FW, FH); }
     if (ST.paper) { if (!grain) { grain = document.createElement('canvas'); grain.width = grain.height = 256; const x = grain.getContext('2d'), d = x.createImageData(256, 256); for (let i = 0; i < d.data.length; i += 4) { const n = Math.random() * 255 | 0; d.data[i] = d.data[i + 1] = d.data[i + 2] = n; d.data[i + 3] = 26; } x.putImageData(d, 0, 0); }
       g.save(); g.globalCompositeOperation = 'overlay'; g.fillStyle = g.createPattern(grain, 'repeat'); g.fillRect(0, 0, FW, FH); g.restore();
-      g.save(); g.strokeStyle = ST.frame; g.lineWidth = 44; g.strokeRect(0, 0, FW, FH); g.strokeStyle = 'rgba(90,59,34,.35)'; g.lineWidth = 2; g.setLineDash([10, 8]); g.strokeRect(34, 34, FW - 68, FH - 68); g.restore(); }
-    if (ST.bars) { g.fillStyle = '#000'; g.fillRect(0, 0, FW, ST.bars); g.fillRect(0, FH - ST.bars, FW, ST.bars); }
+      g.save(); g.strokeStyle = ST.frame; g.lineWidth = 44 * Z; g.strokeRect(0, 0, FW, FH); g.strokeStyle = 'rgba(90,59,34,.35)'; g.lineWidth = 2; g.setLineDash([10, 8]); g.strokeRect(34, 34, FW - 68, FH - 68); g.restore(); }
+    if (ST.bars) { const b = ST.bars * Z; g.fillStyle = '#000'; g.fillRect(0, 0, FW, b); g.fillRect(0, FH - b, FW, b); }
   }
   // What is under a point of the preview (frame pixels): a stop's pin, or a journey's line. For editing on the map.
   function pick(tl, t, px, py) {
@@ -324,5 +345,5 @@ gl_FragColor=vec4(o,k);}` });
     }
   }
   async function warm(tl, t, w, span = 3) { await ready; for (let s = 0; s <= span; s += 1) if (t + s < tl.dur) { const { cam: c, p } = state(tl, t + s); soon(tl, p, t + s).forEach(p => p.get() || p.load()); if (c.globe && c.W > .04) GK.forEach(tile); if (globeA(c) < 1) needed(c, w).slice(0, 16).forEach(l => tile(l.key)); } }
-  const api = { FW, FH, size, build, draw, settle, warm, ready, dist, pick, unproject, STYLES: Object.keys(STYLES), onload: null, onlost: null, get lost() { return lost; } }; return api;
+  const api = { get FW() { return FW; }, get FH() { return FH; }, SHAPES: Object.keys(SHAPES), shape, size, build, draw, settle, warm, ready, dist, pick, unproject, STYLES: Object.keys(STYLES), onload: null, onlost: null, get lost() { return lost; } }; return api;
 })();

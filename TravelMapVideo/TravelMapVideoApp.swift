@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct TravelMapVideoApp: App {
+    init() { _ = Recorder.shared } // a recording that was running when the app was ended carries on
     var body: some Scene {
         WindowGroup {
             WebScreen()

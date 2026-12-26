@@ -11,6 +11,7 @@
 		A10000000000000000000032 /* BundledFiles.swift */ = {isa = PBXBuildFile; fileRef = A10000000000000000000012 /* BundledFiles.swift */; };
 		A10000000000000000000033 /* NativeBridge.swift */ = {isa = PBXBuildFile; fileRef = A10000000000000000000013 /* NativeBridge.swift */; };
 		A10000000000000000000099 /* Landmark.swift */ = {isa = PBXBuildFile; fileRef = A10000000000000000000098 /* Landmark.swift */; };
+		A100000000000000000000A1 /* Recorder.swift */ = {isa = PBXBuildFile; fileRef = A100000000000000000000A0 /* Recorder.swift */; };
 		A10000000000000000000034 /* Assets.xcassets */ = {isa = PBXBuildFile; fileRef = A10000000000000000000014 /* Assets.xcassets */; };
 		A10000000000000000000035 /* web */ = {isa = PBXBuildFile; fileRef = A10000000000000000000015 /* web */; };
 		A10000000000000000000036 /* PrivacyInfo.xcprivacy */ = {isa = PBXBuildFile; fileRef = A10000000000000000000016 /* PrivacyInfo.xcprivacy */; };
@@ -21,6 +22,8 @@
 		A10000000000000000000012 /* BundledFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BundledFiles.swift; sourceTree = "<group>"; };
 		A10000000000000000000013 /* NativeBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeBridge.swift; sourceTree = "<group>"; };
 		A10000000000000000000098 /* Landmark.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Landmark.swift; sourceTree = "<group>"; };
+		A100000000000000000000A0 /* Recorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Recorder.swift; sourceTree = "<group>"; };
+		A100000000000000000000A2 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A10000000000000000000014 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A10000000000000000000015 /* web */ = {isa = PBXFileReference; lastKnownFileType = folder; path = web; sourceTree = "<group>"; };
 		A10000000000000000000016 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
@@ -48,6 +51,8 @@
 				A10000000000000000000012 /* BundledFiles.swift */,
 				A10000000000000000000013 /* NativeBridge.swift */,
 				A10000000000000000000098 /* Landmark.swift */,
+				A100000000000000000000A0 /* Recorder.swift */,
+				A100000000000000000000A2 /* Info.plist */,
 				A10000000000000000000014 /* Assets.xcassets */,
 				A10000000000000000000015 /* web */,
 				A10000000000000000000016 /* PrivacyInfo.xcprivacy */,
@@ -117,6 +122,7 @@
 				A10000000000000000000032 /* BundledFiles.swift */,
 				A10000000000000000000033 /* NativeBridge.swift */,
 				A10000000000000000000099 /* Landmark.swift */,
+				A100000000000000000000A1 /* Recorder.swift */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -170,6 +176,8 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.travel";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Take a photo to add to your trip.";
+				INFOPLIST_FILE = TravelMapVideo/Info.plist;
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "While you record a trip, Travel Map follows your route so the video can draw the way you really went. It stays on this phone.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Travel Map saves your finished video to Photos.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -197,6 +205,8 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.travel";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Take a photo to add to your trip.";
+				INFOPLIST_FILE = TravelMapVideo/Info.plist;
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "While you record a trip, Travel Map follows your route so the video can draw the way you really went. It stays on this phone.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Travel Map saves your finished video to Photos.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;

@@ -4,7 +4,7 @@ import UIKit
 import WebKit
 
 /// The things the page cannot do by itself: save a video to Photos, keep the screen on, look up street addresses,
-/// and fetch a photo of a famous place.
+/// fetch a photo of a famous place, open the share sheet, and record the trip from the phone's location.
 /// Each reply is (value, error); exactly one of them is set.
 final class NativeBridge: NSObject, WKScriptMessageHandlerWithReply {
     private var file: URL?
@@ -24,6 +24,23 @@ final class NativeBridge: NSObject, WKScriptMessageHandlerWithReply {
                     return (nil, "bad request")
                 }
                 return (await Landmark.photo(name: name, lat: lat, lng: lng), nil)
+            case "share":
+                try handle?.close()
+                handle = nil
+                guard let file else { return (nil, "no file") }
+                let problem = await Self.share(file)
+                cleanUp()
+                if let problem { return (nil, problem) }
+            case "rec-start":
+                return (await Recorder.shared.start() ? Recorder.shared.status() : nil, nil)
+            case "rec-stop":
+                await Recorder.shared.stop()
+            case "rec-clear":
+                await Recorder.shared.clear()
+            case "rec-status":
+                return (await Recorder.shared.status(), nil)
+            case "rec-points":
+                return (await Recorder.shared.points(), nil)
             case "awake":
                 UIApplication.shared.isIdleTimerDisabled = body["on"] as? Bool ?? false
             case "begin":
@@ -104,6 +121,23 @@ final class NativeBridge: NSObject, WKScriptMessageHandlerWithReply {
             if out.count == 5 { break }
         }
         return out
+    }
+
+    /// The share sheet with the video: Instagram, TikTok, WhatsApp, AirDrop, Messages… whatever is on the phone.
+    /// Returns nil once it was sent somewhere, "cancelled" when closed, otherwise what went wrong.
+    @MainActor private static func share(_ url: URL) async -> String? {
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first,
+              var top = scene.keyWindow?.rootViewController else { return "no window" }
+        while let next = top.presentedViewController { top = next }
+        return await withCheckedContinuation { done in
+            let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+            sheet.completionWithItemsHandler = { _, completed, _, error in
+                done.resume(returning: error?.localizedDescription ?? (completed ? nil : "cancelled"))
+            }
+            sheet.popoverPresentationController?.sourceView = top.view
+            sheet.popoverPresentationController?.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.maxY - 80, width: 1, height: 1)
+            top.present(sheet, animated: true)
+        }
     }
 
     private func cleanUp() {
