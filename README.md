@@ -1,4 +1,4 @@
-# Travel Map for iPhone
+# Travel Vlog for iPhone
 
 Needs a Mac with Xcode 15 or later and an iPhone on iOS 17 or later.
 
