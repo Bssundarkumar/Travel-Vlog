@@ -6,7 +6,7 @@ enum Landmark {
     private static let session: URLSession = {
         let c = URLSessionConfiguration.ephemeral
         c.timeoutIntervalForRequest = 10
-        c.httpAdditionalHeaders = ["User-Agent": "TravelMap/1.0 (iOS app; travel map video maker)"]
+        c.httpAdditionalHeaders = ["User-Agent": "TravelVlog/1.0 (iOS app; travel map video maker)"]
         return URLSession(configuration: c)
     }()
 

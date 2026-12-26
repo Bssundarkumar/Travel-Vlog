@@ -278,7 +278,7 @@ async function fromTrack(flat) {
 }
 if (REC) {
   $('recgo').onclick = async () => { const st = await REC.status().catch(() => null);
-    if (!st?.on) { const ok = await REC.start().catch(() => null); if (!ok) say('Location is off for Travel Map. Turn it on in Settings, Travel Map, Location, then try again.'); return recShow(); }
+    if (!st?.on) { const ok = await REC.start().catch(() => null); if (!ok) say('Location is off for Travel Vlog. Turn it on in Settings, Travel Vlog, Location, then try again.'); return recShow(); }
     await REC.stop(); recShow(); const t = await fromTrack(await REC.points().catch(() => [])); if (!t) return say('There isn\'t a journey in this recording yet: it needs at least two places more than 15 km apart.');
     const old = structuredClone(trip); trip = { ...trip, sample: false, built: false, recorded: true, title: t.title.slice(0, 60), stops: t.stops, modes: t.modes, tracks: { ...t.tracks }, shots: [] }; open = -1; now = .5; say(''); fields(); list(); await changed(); toast(`Trip made from your route: ${t.stops.length} places`, old); };
   $('recdrop').onclick = async () => { await REC.clear().catch(() => {}); recShow(); note('Recording discarded'); };
@@ -371,7 +371,7 @@ $('save').onclick = async () => {
   const name = (trip.title.trim() || 'My trip').replace(/[^\p{L}\p{N} _-]/gu, '').trim().replace(/\s+/g, '-') || 'My-trip', d = dl || await Promise.race([dlReady, new Promise(r => setTimeout(r, 8000))]);
   if (!d) return say('Saving isn\'t available in this view. Open this page from your own Claude account in a browser and make the video there.');
   try { await d.save({ filename: name + '.mp4', data: file }); say('Saved to Photos. Add your music in Instagram or your editor.'); }
-  catch (e) { say(e?.code === 'declined' ? 'Not saved. In Settings, allow Travel Map to add photos, then try again.' : e?.code === 'rate_limited' ? 'A save is already open. Wait a moment, then try again.' : e?.code === 'too_large' ? 'The file is too large for this app. Choose the Quick pace and make it again.' : e?.code === 'host_unavailable' ? 'This app can\'t save files. Open the page in a browser to save the video.' : 'The video could not be saved here. Try opening the page in a browser.'); }
+  catch (e) { say(e?.code === 'declined' ? 'Not saved. In Settings, allow Travel Vlog to add photos, then try again.' : e?.code === 'rate_limited' ? 'A save is already open. Wait a moment, then try again.' : e?.code === 'too_large' ? 'The file is too large for this app. Choose the Quick pace and make it again.' : e?.code === 'host_unavailable' ? 'This app can\'t save files. Open the page in a browser to save the video.' : 'The video could not be saved here. Try opening the page in a browser.'); }
 };
 if (hot?.ready) hot.ready(boot); else boot(hot?.data);
 }
