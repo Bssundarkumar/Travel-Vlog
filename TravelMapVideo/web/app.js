@@ -24,6 +24,8 @@ const sample = () => ({ title: 'Two weeks around the Med', unit: 'km', pace: 'no
 const KEY = 'travel-map-video:trip'; let trip, open = -1, routes = [], tl = null, now = 0, playing = false, locked = false, version = 0;
 const num = (x, m) => Number.isFinite(x) && Math.abs(x) <= m, str = (x, n = 80) => typeof x === 'string' ? x.slice(0, n) : '';
 const clean = t => ({ title: str(t.title, 60), unit: t.unit === 'mi' ? 'mi' : 'km', pace: ['quick', 'slow'].includes(t.pace) ? t.pace : 'normal', color: COLORS.some(c => c[0] === t.color) ? t.color : COLORS[0][0], sample: !!t.sample, built: !!t.built, shots: (Array.isArray(t.shots) ? t.shots : []).filter(s => typeof s?.id === 'string').slice(0, 30).map(s => ({ id: s.id, ...(num(s.at, 1e14) ? { at: s.at } : {}), ...(num(s.lat, 84) && num(s.lng, 180) ? { lat: s.lat, lng: s.lng } : {}) })),
+  style: Engine.STYLES.includes(t.style) ? t.style : 'classic',
+  captions: Object.fromEntries(Object.entries(t.captions && typeof t.captions === 'object' ? t.captions : {}).filter(([k, v]) => typeof v === 'string' && v.trim()).slice(0, 60).map(([k, v]) => [k, v.slice(0, 40)])),
   credits: Object.fromEntries(Object.entries(t.credits && typeof t.credits === 'object' ? t.credits : {}).filter(([k, v]) => typeof v === 'string').slice(0, 60).map(([k, v]) => [k, v.slice(0, 120)])),
   modes: t.modes.map(m => RIDES[m] ? m : 'car'), stops: t.stops.map(s => ({ name: str(s?.name), area: str(s?.area), cc: str(s?.cc, 3), country: str(s?.country), ...(num(s?.lat, 85) && num(s?.lng, 180) ? { lat: s.lat, lng: s.lng } : {}), via: !!s?.via, photos: Array.isArray(s?.photos) ? s.photos.filter(x => typeof x === 'string').slice(0, 5) : [] })) });
 const valid = t => t && Array.isArray(t.stops) && t.stops.length > 1 && Array.isArray(t.modes) && t.modes.length === t.stops.length - 1;
@@ -35,7 +37,7 @@ const placed = s => Number.isFinite(s.lat) && Number.isFinite(s.lng), isVia = i 
 const where = s => [...new Set([s.area, s.country])].filter(x => x && !(x === s.name || (x === s.area && x.includes(s.name)))).join(', ');
 const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
-function fields() { $('title').value = trip.title; for (const k of ['pace', 'unit', 'color']) { const e = document.querySelector(`input[name=${k}][value="${trip[k]}"]`); if (e) e.checked = true; } }
+function fields() { $('title').value = trip.title; for (const k of ['pace', 'unit', 'color', 'style']) { const e = document.querySelector(`input[name=${k}][value="${trip[k]}"]`); if (e) e.checked = true; } }
 function list() {
   $('note').textContent = trip.sample ? 'This is a sample trip. Change any place, or start a new trip.' : trip.built ? 'Built from your photos. Check the places, and pick the vehicle you used: those are guesses.' : 'Type a town, or paste a Google Maps link or coordinates.';
   const n = trip.stops.length;
@@ -43,7 +45,7 @@ function list() {
     return `<li><div class="stop${v ? ' via' : ''}" data-i="${i}"><span class="dot"></span><div class="in"><input id="s${i}" value="${esc(s.name)}" placeholder="${i ? 'Next place' : 'Where does it start?'}" aria-label="Place ${i + 1}" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="g${i}">
 <small></small></div><button class="more" id="m${i}" aria-label="Options for ${esc(s.name) || 'this place'}" aria-expanded="${open === i}"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
 ${open === i ? `<div class="tools"><button data-a="rename" ${placed(s) ? '' : 'disabled'}>Rename on video</button>${i && !last ? `<button data-a="via">${s.via ? 'Stop here' : 'Only pass through'}</button>` : ''}<button data-a="up" ${i ? '' : 'disabled'}>Move up</button><button data-a="down" ${last ? 'disabled' : ''}>Move down</button><button data-a="insert">Add a place after</button><button data-a="del" ${n < 3 ? 'disabled' : ''}>Remove</button></div>` : ''}</div>
-${placed(s) && !v ? `<div class="pics" data-i="${i}">${(s.photos || []).filter(k => pics.has(k)).map((k, n) => `<button data-k="${esc(k)}" aria-label="Remove photo ${n + 1} of ${esc(s.name)}"><img src="${pics.get(k).url}" alt=""><b aria-hidden="true">×</b></button>`).join('')}${(s.photos || []).length < MAX ? `<button class="addp" id="f${i}" aria-label="Add photos of ${esc(s.name)}">${s.photos?.length ? '+' : 'Add photos'}</button>` : ''}</div>` : ''}${last ? '' : `<div class="go${v ? ' thin' : ''}" data-i="${i}"><div>${v ? '' : `<div class="ride" role="radiogroup" aria-label="How you travelled from ${esc(s.name) || 'this place'}">${Object.entries(RIDES).map(([k, [t, d]]) => `<label title="${t}"><input type="radio" name="r${i}" id="r${i}${k}" value="${k}" aria-label="${t}" ${trip.modes[i] === k ? 'checked' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg></label>`).join('')}</div>`}<p class="km"></p></div></div>`}</li>`; }).join('');
+${placed(s) && !v ? `<div class="pics" data-i="${i}">${(s.photos || []).filter(k => pics.has(k)).map((k, n) => `<button data-k="${esc(k)}" aria-label="Remove photo ${n + 1} of ${esc(s.name)}"><img src="${pics.get(k).url}" alt=""><b aria-hidden="true">×</b></button>`).join('')}${(s.photos || []).length < MAX ? `<button class="addp" id="f${i}" aria-label="Add photos of ${esc(s.name)}">${s.photos?.length ? '+' : 'Add photos'}</button>` : ''}</div>${(s.photos || []).some(k => pics.has(k)) ? `<div class="caps">${s.photos.filter(k => pics.has(k)).map((k, n) => `<label><img src="${pics.get(k).url}" alt=""><input class="cap" data-k="${esc(k)}" maxlength="40" value="${esc(trip.captions?.[k] || '')}" placeholder="Caption under photo ${n + 1} (optional)" aria-label="Caption for photo ${n + 1} of ${esc(s.name)}" autocomplete="off"></label>`).join('')}</div>` : ''}` : ''}${last ? '' : `<div class="go${v ? ' thin' : ''}" data-i="${i}"><div>${v ? '' : `<div class="ride" role="radiogroup" aria-label="How you travelled from ${esc(s.name) || 'this place'}">${Object.entries(RIDES).map(([k, [t, d]]) => `<label title="${t}"><input type="radio" name="r${i}" id="r${i}${k}" value="${k}" aria-label="${t}" ${trip.modes[i] === k ? 'checked' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg></label>`).join('')}</div>`}<p class="km"></p></div></div>`}</li>`; }).join('');
   hints();
 }
 function hints() {
@@ -197,6 +199,7 @@ L.addEventListener('focusin', e => { if (e.target.matches('.in input') && !e.tar
 L.addEventListener('focusout', async e => { if (!e.target.matches('.in input')) return; if (e.target.dataset.rename) { const s = trip.stops[+e.target.closest('.stop').dataset.i]; if (!s.name.trim()) { s.name = e.target.dataset.rename; changed(); } delete e.target.dataset.rename; return list(); }
   const i = +e.target.closest('.stop').dataset.i, s = trip.stops[i]; clearTimeout(timer); const top = sug?.i === i && sug.r[0]; closeSug();
   if (!placed(s) && s.name.trim() && !s.err) { const p = top || (await ask({ q: s.name }).catch(() => []))[0]; if (trip.stops[i] === s && p && p.name.toLowerCase().startsWith(s.name.split(',')[0].trim().toLowerCase())) { trip.stops[i] = { ...p, via: s.via, photos: s.photos }; trip.sample = false; const inp = $('s' + i); if (inp) inp.value = p.name; changed(); } } });
+let capT; L.addEventListener('input', e => { if (!e.target.matches('.cap')) return; const k = e.target.dataset.k, v = e.target.value.trim(); trip.captions = { ...trip.captions }; if (v) trip.captions[k] = v; else delete trip.captions[k]; trip.sample = false; clearTimeout(capT); capT = setTimeout(() => { changed().then(() => { const n = tl?.stops.findIndex(q => q.pics?.some(p => p.caption === v && v)), p = n >= 0 && tl.ph.find(p => p.type === 'stop' && p.i === n); if (p && !playing) { now = Math.min(p.b - .9, p.a + 1.6); play.used = 1; paint(); } }); }, 350); });
 function rename(i) { const e = $('s' + i); e.dataset.rename = trip.stops[i].name; e.focus(); e.select(); }
 L.addEventListener('change', e => { if (e.target.name?.[0] !== 'r') return; trip.modes[+e.target.closest('.go').dataset.i] = e.target.value; trip.sample = false; changed(); });
 L.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const pc = b.closest('.pics'); if (pc) { photoFor = +pc.dataset.i; if (b.dataset.k) { const old = structuredClone(trip), s = trip.stops[photoFor]; s.photos = s.photos.filter(k => k !== b.dataset.k); toast('Photo removed', old); list(); changed(); } else $('files').click(); return; }
@@ -224,7 +227,8 @@ async function changed(first) {
   const legs = [], stops = [st[0]]; r.forEach((x, i) => { if (isVia(i)) { const l = legs.at(-1), o = Math.round((l.path.at(-2) - x.path[0]) / 360) * 360; l.path = l.path.concat(x.path.map((c, j) => j % 2 ? c : c + o)); l.km += x.km; } else legs.push({ mode: modes[i], path: x.path, km: x.km }); if (!isVia(i + 1)) stops.push(st[i + 1]); });
   const seen = stops.map(s => (s.photos || []).length), auto = stops.map(() => []); legs.forEach(l => l.shots = []);
   const put = placeShots(trip.shots, stops, legs); spots = trip.shots.map((s, i) => { const o = put[i], pic = pics.get(s.id); if (!pic) return o; if (o.leg !== undefined) legs[o.leg].shots.push({ id: s.id, lat: s.lat, lng: s.lng, pic }); else if (o.stop !== undefined) { if (seen[o.stop] >= MAX) return { ...o, full: true }; seen[o.stop]++; auto[o.stop].push(pic); } return o; });
-  tl = Engine.build({ title: trip.title.trim() || 'My trip', unit: trip.unit, pace: trip.pace, color: trip.color, stops: stops.map((s, i) => ({ ...s, sub: where(s), pics: [...(s.photos || []).map(k => pics.get(k)).filter(Boolean), ...auto[i]] })), legs }); tray();
+  for (const [k, p] of pics) p.caption = trip.captions?.[k] || '';
+  tl = Engine.build({ title: trip.title.trim() || 'My trip', unit: trip.unit, pace: trip.pace, color: trip.color, style: trip.style, stops: stops.map((s, i) => ({ ...s, k: st.indexOf(s), sub: where(s), pics: [...(s.photos || []).map(k => pics.get(k)).filter(Boolean), ...auto[i]] })), legs }); tray();
   if (first) { const p = tl.ph.find(p => p.type === 'leg' && p.i === Math.min(1, legs.length - 1)); now = p.a + (p.b - p.a) * .52; } now = Math.min(now, tl.dur - .01);
   $('sum').innerHTML = `${esc(Engine.dist(tl, tl.km))}<small>${fmt(tl.dur)} video</small>`; $('export').disabled = false; paint();
 }
@@ -241,6 +245,29 @@ function pause() { playing = false; icons(); }
 const icons = () => { $('ico').setAttribute('d', playing ? 'M6 4h4v16H6zM14 4h4v16h-4z' : 'M7 4v16l13-8z'); $('play').setAttribute('aria-label', playing ? 'Pause' : 'Play'); $('big').setAttribute('aria-label', playing ? 'Pause preview' : 'Play preview'); $('big').firstElementChild.style.opacity = playing ? 0 : .92; };
 $('play').onclick = $('big').onclick = () => { if (!playing && now > 0 && !play.used) now = 0; play.used = 1; playing ? pause() : play(); };
 $('seek').oninput = e => { if (!tl) return; pause(); play.used = 1; now = e.target.value / 1000 * tl.dur; paint(); };
+
+/* ---------- editing on the map: drag a pin to move a place, tap a journey to change how you travelled ---------- */
+const frameEl = $('frame'), ghost = $('ghost'), menu = $('rides');
+const toFrame = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * Engine.FW, (e.clientY - r.top) / r.height * Engine.FH]; };
+const hitAt = e => tl && !locked && !$('vid') ? Engine.pick(tl, now, ...toFrame(e)) : null;
+let drag = null, eat = false;
+frameEl.addEventListener('touchstart', e => { if (e.touches.length === 1 && hitAt(e.touches[0])?.type === 'stop') e.preventDefault(); }, { passive: false }); // keep the page still while a pin is dragged
+frameEl.addEventListener('pointerdown', e => { eat = false; if (e.target.closest('#rides')) return; menu.hidden = true; const h = hitAt(e); if (!h) return; e.preventDefault(); pause(); eat = true; drag = { h, x: e.clientX, y: e.clientY, moved: false }; frameEl.setPointerCapture(e.pointerId); });
+frameEl.addEventListener('pointermove', e => { if (!drag || drag.h.type !== 'stop') return; if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 8) drag.moved = true; if (!drag.moved) return; const r = frameEl.getBoundingClientRect(); ghost.hidden = false; ghost.style.left = e.clientX - r.left + 'px'; ghost.style.top = e.clientY - r.top + 'px'; ghost.lastElementChild.textContent = tl.stops[drag.h.i].name; });
+frameEl.addEventListener('pointerup', e => { const d = drag; drag = null; ghost.hidden = true; if (!d) return;
+  if (d.h.type === 'stop' && d.moved) return moveStop(tl.stops[d.h.i].k, Engine.unproject(tl, now, ...toFrame(e)));
+  if (d.h.type === 'leg') { const r = frameEl.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, a = tl.stops[d.h.i].k, mode = trip.modes[a];
+    menu.innerHTML = `<p>${esc(tl.stops[d.h.i].name)} → ${esc(tl.stops[d.h.i + 1].name)}</p><div>${Object.entries(RIDES).map(([k, [t, p]]) => `<button data-m="${k}" aria-label="${t}" aria-pressed="${k === mode}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${p}"/></svg></button>`).join('')}</div>`;
+    menu.dataset.a = a; menu.dataset.b = tl.stops[d.h.i + 1].k; menu.hidden = false; menu.style.left = Math.max(8, Math.min(r.width - menu.offsetWidth - 8, x - menu.offsetWidth / 2)) + 'px'; menu.style.top = Math.max(8, Math.min(r.height - menu.offsetHeight - 8, y + 18)) + 'px'; } });
+frameEl.addEventListener('pointercancel', () => { drag = null; ghost.hidden = true; });
+frameEl.addEventListener('click', e => { if (eat && !e.target.closest('#rides')) { eat = false; e.stopPropagation(); e.preventDefault(); } }, true); // a tap on a pin or a line doesn't also play or pause
+menu.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const old = structuredClone(trip); for (let i = +menu.dataset.a; i < +menu.dataset.b; i++) trip.modes[i] = b.dataset.m; trip.sample = false; menu.hidden = true; list(); changed(); toast(`Now ${RIDES[b.dataset.m][0].toLowerCase()}`, old); });
+async function moveStop(k, ll) {
+  const s = trip.stops[k], old = structuredClone(trip); if (!s || !Number.isFinite(ll.lat)) return;
+  let next = { ...s, lat: ll.lat, lng: ll.lng };
+  if (KM(s.lng, s.lat, ll.lng, ll.lat) > 5) { const p = await ask({ spot: ll }).catch(() => null); next = { ...(p || { name: 'My place', area: '', cc: '', country: '' }), lat: ll.lat, lng: ll.lng, via: s.via, photos: (s.photos || []).filter(k => !trip.credits?.[k]) }; } // a Wikipedia photo belongs to the old place; yours stay
+  trip.stops[k] = next; trip.sample = false; list(); changed(); toast(next.name === s.name ? `Moved ${s.name}` : `Moved ${s.name} to ${next.name}`, old);
+}
 
 /* ---------- export ---------- */
 let retry = false;

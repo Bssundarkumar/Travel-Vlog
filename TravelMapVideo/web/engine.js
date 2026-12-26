@@ -6,6 +6,21 @@ const Engine = (() => {
   const cl = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x)), ss = (a, b, x) => { const t = cl((x - a) / (b - a)); return t * t * (3 - 2 * t); }, mix = (a, b, t) => a + (b - a) * t;
   const back = t => { t = cl(t); const u = t - 1; return 1 + 2.4 * u * u * u + 1.4 * u * u; };
 
+  /* ---------- looks ---------- */
+  // Each look sets the fonts, the sign colours, the map's colour grade and a finish over the whole frame.
+  // Fonts other than Barlow are the ones built into iOS; elsewhere the next one in the list is used.
+  const STYLES = {
+    classic: { head: '"Barlow Condensed"', body: 'Barlow', cap: '"Barlow Condensed"', up: false, light: 0, grade: [1, [1, 1, 1], 1, 0], sign: ['#fff', '#0c2b30', '#4c6a70'], ink: '#24343a', bars: 0, vignette: 0, paper: 0 },
+    cinematic: { head: '"Avenir Next Condensed", "Barlow Condensed"', body: '"Avenir Next", Barlow', cap: '"Avenir Next", Barlow', up: true, light: 0, grade: [.72, [1.06, 1, .9], 1.1, .02], sign: ['rgba(8,12,16,.82)', '#fff', 'rgba(255,255,255,.72)'], ink: '#1d1d1d', bars: 132, vignette: .42, paper: 0 },
+    postcard: { head: '"American Typewriter", Georgia, serif', body: '"American Typewriter", Georgia, serif', cap: '"Snell Roundhand", "Noteworthy", "Bradley Hand", cursive', up: false, light: 0, grade: [.72, [1.1, 1, .8], .94, .07], sign: ['#f5ead2', '#5a3b22', '#8a6a4a'], ink: '#4a3220', bars: 0, vignette: .36, paper: 1, frame: '#f5ead2' },
+    minimal: { head: '"Avenir Next", "Helvetica Neue", Barlow', body: '"Avenir Next", "Helvetica Neue", Barlow', cap: '"Avenir Next", "Helvetica Neue", Barlow', up: false, light: 1, grade: [.4, [1, 1.01, 1.03], .82, .13], sign: ['rgba(255,255,255,.94)', '#111', '#777'], ink: '#222', bars: 0, vignette: 0, paper: 0, flat: true }
+  };
+  let ST = STYLES.classic;
+  const TONE = { gradeS: { value: 1 }, gradeT: { value: new T.Vector3(1, 1, 1) }, gradeK: { value: 1 }, gradeL: { value: 0 } };
+  const GRADE = 'uniform float gradeS,gradeK,gradeL;uniform vec3 gradeT;vec3 grade(vec3 c){float y=dot(c,vec3(.299,.587,.114));c=mix(vec3(y),c,gradeS)*gradeT;return clamp((c-.5)*gradeK+.5+gradeL,0.,1.);}';
+  function look(name) { ST = STYLES[name] || STYLES.classic; const [a, b, c, d] = ST.grade; TONE.gradeS.value = a; TONE.gradeT.value.set(...b); TONE.gradeK.value = c; TONE.gradeL.value = d; }
+  const upper = s => ST.up ? String(s).toUpperCase() : s;
+
   /* ---------- drawing surfaces ---------- */
   const gl = document.createElement('canvas'), ren = new T.WebGLRenderer({ canvas: gl, antialias: true, alpha: true, preserveDrawingBuffer: true });
   ren.autoClear = false; ren.shadowMap.enabled = true; ren.shadowMap.type = T.PCFSoftShadowMap;
@@ -27,7 +42,7 @@ const Engine = (() => {
   /* ---------- satellite tiles ---------- */
   const tiles = new Map(), GAIN = 1.22; let have = null, tick = 0;
   const ready = fetch('data/tiles.json').then(r => r.json()).then(a => { have = new Map(a); });
-  const mat = tex => new T.ShaderMaterial({ uniforms: { m: { value: tex }, g: { value: GAIN }, a: { value: 1 } }, transparent: true, depthTest: false, depthWrite: false, vertexShader: 'varying vec2 u;void main(){u=vec2(uv.x,1.-uv.y);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec2 u;uniform sampler2D m;uniform float g,a;void main(){vec3 c=texture2D(m,u).rgb;gl_FragColor=vec4(1.-exp(-c*c*g*1.25-c*g*.62),a);}' });
+  const mat = tex => new T.ShaderMaterial({ uniforms: { m: { value: tex }, g: { value: GAIN }, a: { value: 1 }, ...TONE }, transparent: true, depthTest: false, depthWrite: false, vertexShader: 'varying vec2 u;void main(){u=vec2(uv.x,1.-uv.y);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec2 u;uniform sampler2D m;uniform float g,a;' + GRADE + 'void main(){vec3 c=texture2D(m,u).rgb;gl_FragColor=vec4(grade(1.-exp(-c*c*g*1.25-c*g*.62)),a);}' });
   const packs = new Map(); // tiles travel in small JSON packs: [[key, base64 webp], ...]
   async function pack(key) {
     const n = have.get(key);
@@ -72,9 +87,9 @@ const Engine = (() => {
 
   /* ---------- globe for the opening ---------- */
   const gs = new T.Scene(), gcam = new T.OrthographicCamera(-.5, .5, .5, -.5, 0, 2), white = new T.DataTexture(new Uint8Array([13, 44, 82, 255]), 1, 1); white.needsUpdate = true;
-  const gm = new T.ShaderMaterial({ transparent: true, depthTest: false, uniforms: { m: { value: [white, white, white, white] }, c: { value: new T.Vector2() }, R: { value: 430 }, k: { value: 1 }, g: { value: GAIN } },
+  const gm = new T.ShaderMaterial({ transparent: true, depthTest: false, uniforms: { m: { value: [white, white, white, white] }, c: { value: new T.Vector2() }, R: { value: 430 }, k: { value: 1 }, g: { value: GAIN }, ...TONE },
     vertexShader: 'varying vec2 u;void main(){u=uv-.5;gl_Position=vec4(position.xy*2.,0.,1.);}',
-    fragmentShader: `varying vec2 u;uniform sampler2D m[4];uniform vec2 c;uniform float R,k,g;
+    fragmentShader: `varying vec2 u;uniform sampler2D m[4];uniform vec2 c;uniform float R,k,g;${GRADE}
 float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 void main(){vec2 p=u*vec2(1080.,1920.);float r=length(p)/R;vec3 o=mix(vec3(.008,.03,.07),vec3(.03,.09,.17),1.-abs(u.y)*1.6);
 vec2 q=floor(p/9.);float s=h(q);if(s>.9965)o+=smoothstep(3.2,.4,length(fract(p/9.)*9.-4.5))*(s-.9965)*240.;
@@ -82,7 +97,7 @@ o+=vec3(.16,.42,.75)*exp(-max(r-1.,0.)*9.)*.9;float e=smoothstep(1.,1.-2./R,r);
 if(r<1.){vec2 d=p/R;float z=sqrt(max(0.,1.-dot(d,d))),y=d.y*cos(c.y)+z*sin(c.y),w=z*cos(c.y)-d.y*sin(c.y);
 float lon=c.x+atan(d.x,w),lat=asin(clamp(y,-1.,1.));vec2 t=vec2(fract(lon/6.2831853+.5),.5-log(tan(.7853982+clamp(lat,-1.47,1.47)*.5))/6.2831853);t.y=clamp(t.y,.001,.999);
 vec2 f=t*2.,i=min(floor(f),1.);f=f-i;vec3 a=i.y<.5?(i.x<.5?texture2D(m[0],f).rgb:texture2D(m[1],f).rgb):(i.x<.5?texture2D(m[2],f).rgb:texture2D(m[3],f).rgb);
-a=1.-exp(-a*a*g*1.25-a*g*.62);float n=mix(1.,.42+.62*pow(z,.55),clamp(1500./R-.4,0.,1.));a*=n;a+=vec3(.22,.5,.85)*pow(1.-z,3.)*.75*clamp(1500./R-.4,0.,1.);o=mix(o,a,e);}
+a=1.-exp(-a*a*g*1.25-a*g*.62);float n=mix(1.,.42+.62*pow(z,.55),clamp(1500./R-.4,0.,1.));a*=n;a+=vec3(.22,.5,.85)*pow(1.-z,3.)*.75*clamp(1500./R-.4,0.,1.);o=mix(o,grade(a),e);}
 gl_FragColor=vec4(o,k);}` });
   const gq = new T.Mesh(new T.PlaneGeometry(1, 1), gm); gq.frustumCulled = false; gs.add(gq);
   const GK = ['1_0_0', '1_1_0', '1_0_1', '1_1_1'], globeA = c => c.globe ? ss(Math.log(.045), Math.log(.12), Math.log(c.W)) : 0;
@@ -117,7 +132,7 @@ gl_FragColor=vec4(o,k);}` });
     const SH = 1.9 * pace, PH = 1.55 * pace, extra = s => s.pics?.length ? .75 + PH * s.pics.length : 0;
     const room = 80 - 9 - dw * stops.length - stops.reduce((a, s) => a + extra(s), 0) - legs.reduce((a, l) => a + l.shots.length * SH * .85, 0), sum = dur.reduce((a, b) => a + b, 0), k = sum > room ? Math.max(.45, room / sum) : 1;
     const ph = []; let t = 0; const push = (type, i, d) => { ph.push({ type, i, a: t, b: t += d }); };
-    push('intro', 0, 2.9); stops.forEach((s, i) => { push('stop', i, (i ? dw : .6) + extra(s)); if (i < legs.length) push('leg', i, pacing(legs[i], dur[i] * k, SH)); }); push('outro', 0, 5.6);
+    push('intro', 0, 3.4); stops.forEach((s, i) => { push('stop', i, (i ? dw : .6) + extra(s)); if (i < legs.length) push('leg', i, pacing(legs[i], dur[i] * k, SH)); }); push('outro', 0, 5.6);
     const cc = new Set(trip.stops.map(s => s.cc).filter(Boolean));
     const eW = cl(Math.max((X1 - X0) * 1.5, (Y1 - Y0) * 1.45), oW * .9, 1.15), end = { x: all.x, y: all.y + eW * .27, W: eW, p: .1 };
     legs.forEach((l, i) => { const a = ph.find(p => p.type === 'leg' && p.i === i).a; l.shots.forEach(s => s.T = a + s.t); });
@@ -137,15 +152,15 @@ gl_FragColor=vec4(o,k);}` });
   // average position over a short stretch, so the camera glides instead of copying every bend
   const calm = (l, d, h) => { h = Math.min(h, d, l.len - d); if (h <= 0) return at(l, d); let x = 0, y = 0, n = 0; for (let i = -6; i <= 6; i++) { const q = at(l, d + h * i / 6), w = 7 - Math.abs(i); x += q.x * w; y += q.y * w; n += w; } return { x: x / n, y: y / n }; };
   const alt = (l, d) => l.lift * Math.sin(Math.PI * cl(d / l.len));
-  const stopCam = s => ({ x: s.x, y: s.y, W: s.W, p: TILT });
+  const stopCam = s => ({ x: s.x, y: s.y, W: s.W, p: TILT }); // at a stop the camera pushes in and tilts a little, back to this by the time the vehicle leaves
   const zoom = (a, b, u) => { const W = Math.exp(mix(Math.log(a.W), Math.log(b.W), u)), k = Math.abs(a.W - b.W) < 1e-9 ? 1 - u : (W - b.W) / (a.W - b.W); return { x: b.x + (a.x - b.x) * k, y: b.y + (a.y - b.y) * k, W, p: mix(a.p, b.p, u) }; };
   function state(tl, t) {
     const p = tl.ph.find(p => t < p.b) || tl.ph.at(-1); let u = cl((t - p.a) / (p.b - p.a)), cam, d = 0;
     if (p.type === 'leg') { const l = tl.legs[p.i], j = cl((t - p.a) * 60, 0, l.tab.length - 1), a = j | 0; u = mix(l.tab[a], l.tab[Math.min(a + 1, l.tab.length - 1)], j - a) / l.base; }
     if (p.type === 'intro') { // from space: spin, then fall onto the first place
       const s = tl.stops[0], e = u * u * (3 - 2 * u), W0 = FW / (400 * 2 * Math.PI * Math.cos(latOf(s.y))), z = mix(.06 * u, 1, ss(.12, 1, u) * .5 + e * .5), W = Math.exp(mix(Math.log(W0), Math.log(s.W), cl(z))), k = Math.pow(1 - ss(0, .62, u), 1.4);
-      cam = { x: s.x - .17 * k, y: mix(s.y, .5, .35 * k), W, p: TILT * ss(Math.log(.05), Math.log(s.W * .98), Math.log(W)), globe: true }; }
-    else if (p.type === 'stop') { const s = tl.stops[p.i], T1 = p.b - p.a, x = t - p.a; cam = stopCam(s); cam.W *= 1 - .05 * Math.sin(Math.PI * u) ** 2; if (s.pics?.length) cam.y -= cam.W * .44 * ss(0, .75, x) * (1 - ss(T1 - .75, T1, x)); }
+      cam = { x: s.x - .42 * Math.pow(1 - ss(0, .5, u), 2.2), y: mix(s.y, .5, .35 * k), W, p: TILT * ss(Math.log(.05), Math.log(s.W * .98), Math.log(W)), globe: true }; } // the globe turns about 150 degrees while it is still a globe, so the flat map comes in already facing the first place
+    else if (p.type === 'stop') { const s = tl.stops[p.i], T1 = p.b - p.a, x = t - p.a; cam = stopCam(s); const b = Math.sin(Math.PI * u) ** 2; cam.W *= 1 - .16 * b; cam.p = TILT + .12 * b; if (s.pics?.length) cam.y -= cam.W * .44 * ss(0, .75, x) * (1 - ss(T1 - .75, T1, x)); }
     else if (p.type === 'outro') cam = zoom(stopCam(tl.stops.at(-1)), tl.end, ss(0, .4, u));
     else {
       const l = tl.legs[p.i], a = tl.stops[p.i], b = tl.stops[p.i + 1], e = ease(u); d = l.len * e;
@@ -157,7 +172,7 @@ gl_FragColor=vec4(o,k);}` });
   }
 
   /* ---------- 2D layer ---------- */
-  const F = (w, s, cond = 1) => `${w} ${s}px ${cond ? '"Barlow Condensed"' : 'Barlow'}, "Arial Narrow", system-ui, sans-serif`;
+  const F = (w, s, cond = 1) => `${ST.light ? Math.max(300, w - 200) : w} ${s}px ${cond ? ST.head : ST.body}, "Barlow Condensed", "Arial Narrow", system-ui, sans-serif`;
   const fitText = (g, s, w, size, max, min = 30) => { do g.font = F(w, size); while (g.measureText(s).width > max && (size -= 2) > min); return size; };
   const dist = (tl, km) => { const v = tl.unit === 'mi' ? km * .621371 : km; return (v < 10 ? v.toFixed(1) : Math.round(v).toLocaleString('en-US')) + ' ' + tl.unit; };
   function track(g, c, l, a, b, lift = true) { // a..b along the leg
@@ -174,10 +189,10 @@ gl_FragColor=vec4(o,k);}` });
   const shadowText = (g, s, x, y) => { g.lineJoin = 'round'; g.strokeStyle = 'rgba(0,18,28,.72)'; g.lineWidth = 9; g.strokeText(s, x, y); g.fillStyle = '#fff'; g.fillText(s, x, y); };
   function plate(g, q, s, k, color) { // the big sign at a stop
     if (k <= .01) return; g.save(); g.globalAlpha *= cl(k * 1.4); g.translate(cl(q[0], 330, FW - 330), q[1] - 46); g.scale(k, k);
-    const z = fitText(g, s.name, 700, 92, 860, 48), w1 = g.measureText(s.name).width; g.font = F(500, 42); const sub = s.sub || '', w2 = g.measureText(sub).width, w = Math.max(w1, w2) + 84, h = z * .98 + (sub ? 56 : 0) + 38, x = cl(-w / 2, 40 - cl(q[0], 330, FW - 330), FW - 40 - w - cl(q[0], 330, FW - 330));
-    const px = q[0] - cl(q[0], 330, FW - 330); g.shadowColor = 'rgba(0,14,24,.45)'; g.shadowBlur = 34 * S; g.shadowOffsetY = 10 * S; g.fillStyle = '#fff'; rr(g, x, -h - 24, w, h, 20); g.fill(); g.shadowColor = 'transparent';
+    const name = upper(s.name), z = fitText(g, name, 700, 92, 860, 48), w1 = g.measureText(name).width; g.font = F(500, 42); const sub = s.sub || '', w2 = g.measureText(sub).width, w = Math.max(w1, w2) + 84, h = z * .98 + (sub ? 56 : 0) + 38, x = cl(-w / 2, 40 - cl(q[0], 330, FW - 330), FW - 40 - w - cl(q[0], 330, FW - 330));
+    const px = q[0] - cl(q[0], 330, FW - 330); g.shadowColor = ST.flat ? 'transparent' : 'rgba(0,14,24,.45)'; g.shadowBlur = 34 * S; g.shadowOffsetY = 10 * S; g.fillStyle = ST.sign[0]; rr(g, x, -h - 24, w, h, ST.flat ? 6 : ST.paper ? 4 : 20); g.fill(); g.shadowColor = 'transparent';
     g.beginPath(); g.moveTo(px - 24, -25); g.lineTo(px + 24, -25); g.lineTo(px, 12); g.fill();
-    g.fillStyle = '#0c2b30'; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.font = F(700, z); g.fillText(s.name, x + w / 2, -h - 24 + 16 + z * .82); if (sub) { g.font = F(500, 42); g.fillStyle = '#4c6a70'; g.fillText(sub, x + w / 2, -48); } g.restore();
+    g.fillStyle = ST.sign[1]; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.font = F(700, z); g.fillText(name, x + w / 2, -h - 24 + 16 + z * .82); if (sub) { g.font = F(500, 42); g.fillStyle = ST.sign[2]; g.fillText(sub, x + w / 2, -48); } g.restore();
   }
   function names(g, c, list, tl, max = 44, box = [], t = 0) { // small labels: never overlap, glide to a new side, fade in and out
     const jump = Math.abs(t - (tl.mem.t ?? -9)) > .25, r = tl.mem.t === t ? 0 : jump ? 1 : .16; tl.mem.t = t;
@@ -206,7 +221,9 @@ gl_FragColor=vec4(o,k);}` });
     const q = project(c, s.x, s.y) || [FW / 2, 1330], out = ss(T1 - .7, T1 - .12, x), o3 = out * out;
     s.pics.forEach((ph, i) => { const a = x - .5 - i * PH; if (a <= 0) return; const im = ph.get(); if (!im) return void ph.load(); const e = ss(0, .62, a), k = mix(.12, 1, e) * mix(1, .1, o3), f = e * (1 - o3), ar = im.width / im.height, w = Math.min(800, 860 * ar), h = w / ar, rot = [-.055, .04, -.02][i % 3] * f + (1 - e) * (i % 2 ? -.3 : .3);
       const cx = mix(q[0], FW / 2 + [0, 14, -12][i % 3], f), cy = mix(q[1], 640 + [0, 10, -8][i % 3], f), last = i === s.pics.length - 1, dim = last ? 0 : .28 * ss(0, .5, x - .5 - (i + 1) * PH);
-      g.save(); g.globalAlpha = cl(a / .22) * (1 - ss(.8, 1, out)); g.translate(cx, cy); g.rotate(rot); g.scale(k, k); g.shadowColor = 'rgba(0,10,20,.5)'; g.shadowBlur = 46 * S; g.shadowOffsetY = 16 * S; g.fillStyle = '#fff'; g.fillRect(-w / 2 - 22, -h / 2 - 22, w + 44, h + 44); g.shadowColor = 'transparent';
+      const cap = ph.caption ? 96 : 0, paper = ST.frame || '#fff';
+      g.save(); g.globalAlpha = cl(a / .22) * (1 - ss(.8, 1, out)); g.translate(cx, cy - cap / 2); g.rotate(rot); g.scale(k, k); g.shadowColor = 'rgba(0,10,20,.5)'; g.shadowBlur = 46 * S; g.shadowOffsetY = 16 * S; g.fillStyle = paper; g.fillRect(-w / 2 - 22, -h / 2 - 22, w + 44, h + 44 + cap); g.shadowColor = 'transparent';
+      if (cap) { g.fillStyle = ST.ink; g.textAlign = 'center'; g.textBaseline = 'middle'; let z = ST.paper ? 60 : 50; do g.font = `${ST.paper ? 400 : 600} ${z}px ${ST.cap}, "Barlow Condensed", cursive`; while (g.measureText(ph.caption).width > w - 20 && (z -= 2) > 26); g.fillText(ph.caption, 0, h / 2 + 22 + cap / 2 - 8); }
       const z = 1 + .035 * a / (PH + 1), sw = im.width / z, sh = im.height / z; g.drawImage(im, (im.width - sw) / 2, (im.height - sh) / 2, sw, sh, -w / 2, -h / 2, w, h); if (ph.credit) credit(g, ph.credit, w, h); if (dim) { g.fillStyle = `rgba(2,20,34,${dim})`; g.fillRect(-w / 2, -h / 2, w, h); } g.restore(); });
   }
   function credit(g, text, w, h) { // the photographer and licence, small along the bottom of the print
@@ -237,19 +254,19 @@ gl_FragColor=vec4(o,k);}` });
   const lines = (g, s, max, n) => { const w = s.split(/\s+/), o = ['']; for (const x of w) { const c = (o.at(-1) + ' ' + x).trim(); if (g.measureText(c).width > max && o.at(-1) && o.length < n) o.push(x); else o[o.length - 1] = c; } return o; };
   function titleCard(g, tl, k) {
     if (k <= 0) return; g.save(); g.globalAlpha = k; const gr = g.createLinearGradient(0, 0, 0, 820); gr.addColorStop(0, 'rgba(2,14,28,.72)'); gr.addColorStop(.6, 'rgba(2,14,28,.5)'); gr.addColorStop(1, 'rgba(2,14,28,0)'); g.fillStyle = gr; g.fillRect(0, 0, FW, 820);
-    g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillStyle = '#fff'; let z = 150, L; do { g.font = F(700, z); L = lines(g, tl.title, 900, 3); } while ((L.length > 2 && z > 104 || L.some(s => g.measureText(s).width > 940)) && (z -= 6) > 50);
+    g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillStyle = '#fff'; let z = 150, L; do { g.font = F(700, z); L = lines(g, upper(tl.title), 900, 3); } while ((L.length > 2 && z > 104 || L.some(s => g.measureText(s).width > 940)) && (z -= 6) > 50);
     const y = 372 - (L.length - 1) * z * .47; L.forEach((s, i) => g.fillText(s, FW / 2, y + i * z * .95 + z * .3)); const a = `${tl.stops[0].name} to ${tl.stops.at(-1).name}`; g.font = F(500, 56); g.fillText(tl.stops[0].name !== tl.stops.at(-1).name && a.length < 38 ? a : `${tl.legs.length} ${tl.legs.length === 1 ? 'journey' : 'journeys'}`, FW / 2, y + (L.length - 1) * z * .95 + z * .3 + 84); g.restore();
   }
   function endCard(g, tl, u) {
     const k = ss(.34, .48, u); if (!k) return; g.save(); g.globalAlpha = k; const gr = g.createLinearGradient(0, 880, 0, FH); gr.addColorStop(0, 'rgba(2,20,34,0)'); gr.addColorStop(.36, 'rgba(2,20,34,.82)'); gr.addColorStop(1, 'rgba(2,20,34,.95)'); g.fillStyle = gr; g.fillRect(0, 880, FW, FH - 880);
-    g.translate(0, (1 - k) * 40); g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillStyle = '#fff'; fitText(g, tl.title, 600, 74, 920, 40); g.fillText(tl.title, FW / 2, 1262);
+    g.translate(0, (1 - k) * 40); g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillStyle = '#fff'; fitText(g, upper(tl.title), 600, 74, 920, 40); g.fillText(upper(tl.title), FW / 2, 1262);
     const n = tl.km * ss(.38, .66, u); fitText(g, dist(tl, tl.km), 700, 220, 960); g.fillText(dist(tl, n), FW / 2, 1460);
     const pl = (n, a, b = a + 's') => `${n} ${n === 1 ? a : b}`, places = new Set(tl.stops.map(s => s.name)).size, bits = [pl(places, 'place'), pl(tl.legs.length, 'journey')]; if (tl.countries > 1) bits.splice(1, 0, pl(tl.countries, 'country', 'countries')); g.font = F(500, 58); g.fillText(bits.join('   ·   '), FW / 2, 1552);
     g.font = F(500, 32); g.fillStyle = 'rgba(255,255,255,.75)'; g.fillText('Satellite map: NASA Earth Observatory, Blue Marble', FW / 2, 1690); g.restore();
   }
 
   function draw(cv, tl, t) { // returns how many map tiles were still loading
-    if (!have || lost) return 1; const g = cv.getContext('2d'), { p, u, cam: c, d } = state(tl, t), G = globeA(c); let miss = 0; if (G < 1) miss = drawMap(c, cv.width); else { ren.setViewport(0, 0, gl.width, gl.height); ren.setScissorTest(false); ren.setClearColor('#0d2c52', 1); ren.clear(); } if (G > 0) miss += drawGlobe(c, G);
+    if (!have || lost) return 1; look(tl.style); const g = cv.getContext('2d'), { p, u, cam: c, d } = state(tl, t), G = globeA(c); let miss = 0; if (G < 1) miss = drawMap(c, cv.width); else { ren.setViewport(0, 0, gl.width, gl.height); ren.setScissorTest(false); ren.setClearColor('#0d2c52', 1); ren.clear(); } if (G > 0) miss += drawGlobe(c, G);
     g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.drawImage(gl, 0, 0); g.setTransform(S, 0, 0, S, 0, 0); g.lineCap = g.lineJoin = 'round';
     if (!G) for (const [y, d] of [[0, 1], [1, -1]]) { // fade out where the map ends near the poles
       const a = project(c, c.x, y), b = project(c, c.x, y + d * .13); if (!a || !b || a[1] * d < -FH * (d < 0) - 1) continue;
@@ -275,8 +292,28 @@ gl_FragColor=vec4(o,k);}` });
       if (leg) hud(g, tl, tl.legs[p.i], p, u, d); else if (tl.stops[p.i].pics?.length) photos(g, c, tl.stops[p.i], t - p.a, p.b - p.a, tl.PH); }
     if (p.type === 'intro' && G < .5) { const s = shown[0]; s.q = project(c, s.x, s.y); pin(g, s.q, tl.color, 15 * (1 - G * 2)); plate(g, s.q, s, s.k, tl.color); }
     if (p.type === 'outro') { names(g, c, shown, tl, 42, u > .3 ? [[0, 1150, FW, 800]] : [], t); const s = shown.at(-1); if (s.k > .01 && s.q) plate(g, s.q, s, s.k, tl.color); endCard(g, tl, u); }
+    finish(g);
     return miss;
   }
+  let grain = null;
+  function finish(g) { // the look's finish over everything: vignette, paper grain, postcard border, cinema bars
+    if (ST.vignette) { const v = g.createRadialGradient(FW / 2, FH / 2, FH * .3, FW / 2, FH / 2, FH * .72); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, `rgba(${ST.paper ? '60,34,10' : '0,0,0'},${ST.vignette})`); g.fillStyle = v; g.fillRect(0, 0, FW, FH); }
+    if (ST.paper) { if (!grain) { grain = document.createElement('canvas'); grain.width = grain.height = 256; const x = grain.getContext('2d'), d = x.createImageData(256, 256); for (let i = 0; i < d.data.length; i += 4) { const n = Math.random() * 255 | 0; d.data[i] = d.data[i + 1] = d.data[i + 2] = n; d.data[i + 3] = 26; } x.putImageData(d, 0, 0); }
+      g.save(); g.globalCompositeOperation = 'overlay'; g.fillStyle = g.createPattern(grain, 'repeat'); g.fillRect(0, 0, FW, FH); g.restore();
+      g.save(); g.strokeStyle = ST.frame; g.lineWidth = 44; g.strokeRect(0, 0, FW, FH); g.strokeStyle = 'rgba(90,59,34,.35)'; g.lineWidth = 2; g.setLineDash([10, 8]); g.strokeRect(34, 34, FW - 68, FH - 68); g.restore(); }
+    if (ST.bars) { g.fillStyle = '#000'; g.fillRect(0, 0, FW, ST.bars); g.fillRect(0, FH - ST.bars, FW, ST.bars); }
+  }
+  // What is under a point of the preview (frame pixels): a stop's pin, or a journey's line. For editing on the map.
+  function pick(tl, t, px, py) {
+    const { cam: c } = state(tl, t); if (globeA(c) > .3) return null; let best = null, bd = 64;
+    tl.stops.forEach((s, i) => { const q = project(c, s.x, s.y); if (!q) return; const d = Math.hypot(q[0] - px, q[1] - py); if (d < bd) { bd = d; best = { type: 'stop', i, q }; } });
+    if (best) return best; bd = 44;
+    const seg = (a, b) => { const ux = b[0] - a[0], uy = b[1] - a[1], L = ux * ux + uy * uy, k = L ? cl(((px - a[0]) * ux + (py - a[1]) * uy) / L) : 0; return Math.hypot(a[0] + k * ux - px, a[1] + k * uy - py); };
+    tl.legs.forEach((l, i) => { const n = Math.max(1, Math.floor(l.xs.length / 400)); let prev = null; for (let j = 0; j < l.xs.length; j += n) { const q = project(c, l.xs[j], l.ys[j]); if (q && prev) { const d = seg(prev, q); if (d < bd) { bd = d; best = { type: 'leg', i, q: [px, py] }; } } prev = q; } });
+    return best;
+  }
+  // The place on the ground under a point of the preview.
+  function unproject(tl, t, px, py) { const { cam: c } = state(tl, t), [x, y] = ground(c, px / FW - .5, (FH / 2 - py) / FW); return { lat: latOf(cl(y, .001, .999)) / R, lng: ((((x - .5) * 360) % 360) + 540) % 360 - 180 }; }
   async function settle(tl, t, w, stop) { // wait until everything this frame needs is in memory; false if it can't be had
     await ready; const end = performance.now() + 45000;
     for (let n = 0; ; n++) {
@@ -287,5 +324,5 @@ gl_FragColor=vec4(o,k);}` });
     }
   }
   async function warm(tl, t, w, span = 3) { await ready; for (let s = 0; s <= span; s += 1) if (t + s < tl.dur) { const { cam: c, p } = state(tl, t + s); soon(tl, p, t + s).forEach(p => p.get() || p.load()); if (c.globe && c.W > .04) GK.forEach(tile); if (globeA(c) < 1) needed(c, w).slice(0, 16).forEach(l => tile(l.key)); } }
-  const api = { FW, FH, size, build, draw, settle, warm, ready, dist, onload: null, onlost: null, get lost() { return lost; } }; return api;
+  const api = { FW, FH, size, build, draw, settle, warm, ready, dist, pick, unproject, STYLES: Object.keys(STYLES), onload: null, onlost: null, get lost() { return lost; } }; return api;
 })();
