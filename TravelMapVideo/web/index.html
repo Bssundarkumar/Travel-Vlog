@@ -26,6 +26,9 @@ main{display:grid;grid-template-columns:minmax(0,1fr)}
 #bar{display:flex;align-items:center;gap:10px;width:min(100%,420px)}#bar button{width:44px;flex:none;color:#fff}#bar svg{width:24px;display:block;margin:auto}#bar input{flex:1;accent-color:#fff;height:44px}#bar span{font-variant-numeric:tabular-nums;white-space:nowrap}
 #done{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}#msg{margin:0;text-align:center;max-width:44ch;white-space:pre-line}#msg button{color:inherit;margin:8px}
 .solid{background:var(--go);color:#fff;font-weight:600;padding:0 22px}.white{background:#fff;color:#0c2b30;font-weight:600;padding:0 22px}.line{border:1.5px solid currentColor;padding:0 18px;font-weight:500}
+#frame{touch-action:pan-y}#show:has(#done:not([hidden])) #tip,#show:has(#busy:not([hidden])) #tip{display:none}#tip{margin:-4px 0 0;font-size:14px;opacity:.75;text-align:center}
+#ghost{position:absolute;z-index:3;pointer-events:none;translate:-50% -50%;display:grid;justify-items:center;gap:4px}#ghost i{width:30px;height:30px;border-radius:50%;background:var(--go);border:5px solid #fff;box-shadow:0 4px 14px #0008}#ghost span{font:600 15px/1 Barlow,sans-serif;background:#fff;color:#0c2b30;padding:5px 8px;border-radius:8px;white-space:nowrap}
+#rides{position:absolute;z-index:3;background:#fff;color:#0c2b30;border-radius:14px;padding:8px 8px 6px;box-shadow:0 10px 30px #0007}#rides p{margin:0 4px 6px;font:600 14px/1.2 Barlow,sans-serif;white-space:nowrap}#rides{max-width:calc(100% - 16px)}#rides div{display:flex;flex-wrap:wrap;gap:0}#rides button{width:36px;height:40px;border-radius:10px;color:#0c2b30;display:grid;place-items:center}#rides button[aria-pressed=true]{background:#0c2b30;color:#fff}#rides svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 @media(min-width:860px){main{grid-template-columns:minmax(0,1fr) minmax(340px,42%);min-height:100svh}#show{order:2;position:sticky;top:0;height:100svh;align-content:center}#frame{height:min(74svh,860px)}}
 </style>
 <main>
@@ -33,8 +36,10 @@ main{display:grid;grid-template-columns:minmax(0,1fr)}
   <h1>Travel map video</h1>
   <div id="frame"><canvas id="cv" width="540" height="960" role="img" aria-label="Animated preview of your trip"></canvas>
     <button id="big" aria-label="Play preview"><svg viewBox="0 0 76 76" aria-hidden="true"><circle cx="38" cy="38" r="37" fill="#fff"/><path d="M30 23v30l25-15z" fill="#0c2b30"/></svg></button>
+    <div id="ghost" hidden><i></i><span></span></div><div id="rides" hidden></div>
     <div id="busy" hidden><b id="pct">0%</b><i id="prog"></i><span id="stage">Drawing your video. Keep this screen open.</span><br><button id="cancel">Cancel</button></div></div>
   <div id="bar"><button id="play" aria-label="Play"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path id="ico" d="M7 4v16l13-8z"/></svg></button><input id="seek" type="range" min="0" max="1000" value="0" aria-label="Position in the video"><span id="time">0:00</span></div>
+  <p id="tip">Drag a pin to move a place. Tap a route to change how you travelled.</p>
   <div id="done" hidden><button class="white" id="save">Save to Photos</button><button class="line" id="copy">Copy journey list</button><button class="line" id="edit">Back to editing</button></div>
   <p id="msg" role="status" hidden></p>
 </section>
@@ -58,7 +63,8 @@ ol{list-style:none;margin:0;padding:0}
 .ride label:has(:checked){background:var(--ink);color:var(--bg)}.ride label:has(:focus-visible){outline:3px solid var(--ring);outline-offset:2px}
 .go p{margin:3px 0 0;font-weight:500}.go p small{display:block;font-weight:400;font-size:14px;color:var(--soft)}
 li:has(>.go) .pics{border-left:4px solid var(--go);margin-left:9px;padding-left:19px}.pics{display:flex;gap:8px;padding:8px 0 2px;margin-left:12px;padding-left:20px;min-height:56px;align-items:center}.pics button{position:relative;width:56px;height:56px;padding:0;border-radius:10px;flex:none}.pics img{width:56px;height:56px;border-radius:10px;display:block}
-.pics b{position:absolute;right:-6px;top:-6px;width:22px;height:22px;border-radius:50%;background:var(--ink);color:var(--bg);font:600 16px/21px Barlow,sans-serif}.pics .addp{width:auto;min-width:56px;height:44px;padding:0 14px;border:1.5px dashed var(--soft);color:var(--soft);font-weight:500}.pics img~b{pointer-events:none}
+.pics b{position:absolute;right:-6px;top:-6px;width:22px;height:22px;border-radius:50%;background:var(--ink);color:var(--bg);font:600 16px/21px Barlow,sans-serif}.caps{display:grid;gap:6px;margin:4px 0 0 12px;padding:0 0 4px 20px}li:has(>.go) .caps{border-left:4px solid var(--go);margin-left:9px;padding-left:19px}.caps label{display:grid;grid-template-columns:32px minmax(0,1fr);gap:8px;align-items:center}.caps img{width:32px;height:32px;border-radius:6px}.caps input{height:40px;border:1.5px solid var(--line);border-radius:10px;background:var(--field);padding:0 10px;font-size:16px;width:100%}
+.pics .addp{width:auto;min-width:56px;height:44px;padding:0 14px;border:1.5px dashed var(--soft);color:var(--soft);font-weight:500}.pics img~b{pointer-events:none}
 #add{margin:14px 0 30px 32px}
 #shots{border-top:1.5px solid var(--line);padding:24px 0 26px}#shots p{margin:6px 0 14px;color:var(--soft)}#shots .line:disabled{opacity:.6}
 #tray{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:10px}#tray li{display:grid;grid-template-columns:56px minmax(0,1fr) 44px;gap:12px;align-items:center}#tray img{width:56px;height:56px;border-radius:10px;display:block}#tray button{font-size:24px;color:var(--soft)}
@@ -82,6 +88,7 @@ fieldset{border:0;padding:0;margin:0}legend{padding:0;font-weight:500;margin-bot
   <div id="shots"><h2>Photos from the road</h2><p>Add pictures from anywhere on the trip. If a photo has its location saved, it pops up when you reach that spot.</p><button class="line" id="trip-add">Add trip photos</button><input id="tripfiles" type="file" accept="image/*" multiple hidden><ul id="tray"></ul></div>
   <div id="opts">
     <label class="f">Title on the video<input id="title" maxlength="60" autocomplete="off"></label>
+    <fieldset><legend>Look</legend><div class="seg" data-k="style"><label><input type="radio" name="style" value="classic" id="l1">Classic</label><label><input type="radio" name="style" value="cinematic" id="l2">Cinematic</label><label><input type="radio" name="style" value="postcard" id="l3">Retro postcard</label><label><input type="radio" name="style" value="minimal" id="l4">Minimal</label></div></fieldset>
     <fieldset><legend>Pace</legend><div class="seg" data-k="pace"><label><input type="radio" name="pace" value="quick" id="p1">Quick</label><label><input type="radio" name="pace" value="normal" id="p2">Normal</label><label><input type="radio" name="pace" value="slow" id="p3">Relaxed</label></div></fieldset>
     <fieldset><legend>Distances</legend><div class="seg" data-k="unit"><label><input type="radio" name="unit" value="km" id="u1">Kilometres</label><label><input type="radio" name="unit" value="mi" id="u2">Miles</label></div></fieldset>
     <fieldset><legend>Route colour</legend><div class="seg sw" data-k="color" id="sw"></div></fieldset>
