@@ -1,4 +1,4 @@
-// Bridge to the iPhone app: saving to Photos, keeping the screen on, and street-address search. In a browser it does nothing.
+// Bridge to the iPhone app: saving to Photos, keeping the screen on, street-address search and landmark photos. In a browser it does nothing.
 {
   const native = window.webkit?.messageHandlers?.native, call = m => native.postMessage(m);
   if (native) {
@@ -12,6 +12,7 @@
       } catch (e) { const text = String(e?.message || e); throw { code: /denied/.test(text) ? 'declined' : 'unavailable', message: text }; }
     };
     window.nativePlaces = q => call({ op: 'places', q }); // Apple Maps; rejects when offline
+    window.nativeLandmark = p => call({ op: 'landmark', name: p.name, lat: p.lat, lng: p.lng }); // { data: base64 JPEG, credit } or null
     window.claude = { use: async name => name === 'downloads' ? { save } : null };
     const wakeLock = { request: async () => { await call({ op: 'awake', on: true }); return { release: async () => { await call({ op: 'awake', on: false }); } }; } };
     Object.defineProperty(navigator, 'wakeLock', { value: wakeLock, configurable: true });

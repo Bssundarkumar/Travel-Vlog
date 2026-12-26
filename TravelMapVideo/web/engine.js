@@ -207,8 +207,11 @@ gl_FragColor=vec4(o,k);}` });
     s.pics.forEach((ph, i) => { const a = x - .5 - i * PH; if (a <= 0) return; const im = ph.get(); if (!im) return void ph.load(); const e = ss(0, .62, a), k = mix(.12, 1, e) * mix(1, .1, o3), f = e * (1 - o3), ar = im.width / im.height, w = Math.min(800, 860 * ar), h = w / ar, rot = [-.055, .04, -.02][i % 3] * f + (1 - e) * (i % 2 ? -.3 : .3);
       const cx = mix(q[0], FW / 2 + [0, 14, -12][i % 3], f), cy = mix(q[1], 640 + [0, 10, -8][i % 3], f), last = i === s.pics.length - 1, dim = last ? 0 : .28 * ss(0, .5, x - .5 - (i + 1) * PH);
       g.save(); g.globalAlpha = cl(a / .22) * (1 - ss(.8, 1, out)); g.translate(cx, cy); g.rotate(rot); g.scale(k, k); g.shadowColor = 'rgba(0,10,20,.5)'; g.shadowBlur = 46 * S; g.shadowOffsetY = 16 * S; g.fillStyle = '#fff'; g.fillRect(-w / 2 - 22, -h / 2 - 22, w + 44, h + 44); g.shadowColor = 'transparent';
-      const z = 1 + .035 * a / (PH + 1), sw = im.width / z, sh = im.height / z; g.drawImage(im, (im.width - sw) / 2, (im.height - sh) / 2, sw, sh, -w / 2, -h / 2, w, h); if (dim) { g.fillStyle = `rgba(2,20,34,${dim})`; g.fillRect(-w / 2, -h / 2, w, h); } g.restore(); });
+      const z = 1 + .035 * a / (PH + 1), sw = im.width / z, sh = im.height / z; g.drawImage(im, (im.width - sw) / 2, (im.height - sh) / 2, sw, sh, -w / 2, -h / 2, w, h); if (ph.credit) credit(g, ph.credit, w, h); if (dim) { g.fillStyle = `rgba(2,20,34,${dim})`; g.fillRect(-w / 2, -h / 2, w, h); } g.restore(); });
   }
+  function credit(g, text, w, h) { // the photographer and licence, small along the bottom of the print
+    g.save(); g.font = '500 22px Barlow, sans-serif'; g.textAlign = 'right'; g.textBaseline = 'bottom'; const tw = Math.min(g.measureText(text).width, w - 24);
+    g.fillStyle = 'rgba(0,12,20,.55)'; g.fillRect(w / 2 - tw - 20, h / 2 - 34, tw + 20, 34); g.fillStyle = '#fff'; g.fillText(text, w / 2 - 10, h / 2 - 6, w - 34); g.restore(); }
   function vehicle(g, c, l, d, k, t) {
     if (k <= .01) return; g.save(); g.globalAlpha = cl(k * 1.6); vehicle1(g, c, l, d, k, t); g.restore();
   }

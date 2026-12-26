@@ -3,7 +3,8 @@ import Photos
 import UIKit
 import WebKit
 
-/// The things the page cannot do by itself: save a video to Photos, keep the screen on, and look up street addresses.
+/// The things the page cannot do by itself: save a video to Photos, keep the screen on, look up street addresses,
+/// and fetch a photo of a famous place.
 /// Each reply is (value, error); exactly one of them is set.
 final class NativeBridge: NSObject, WKScriptMessageHandlerWithReply {
     private var file: URL?
@@ -18,6 +19,11 @@ final class NativeBridge: NSObject, WKScriptMessageHandlerWithReply {
             switch op {
             case "places":
                 return (try await Self.places(body["q"] as? String ?? ""), nil)
+            case "landmark":
+                guard let name = body["name"] as? String, let lat = body["lat"] as? Double, let lng = body["lng"] as? Double else {
+                    return (nil, "bad request")
+                }
+                return (await Landmark.photo(name: name, lat: lat, lng: lng), nil)
             case "awake":
                 UIApplication.shared.isIdleTimerDisabled = body["on"] as? Bool ?? false
             case "begin":
@@ -79,18 +85,22 @@ final class NativeBridge: NSObject, WKScriptMessageHandlerWithReply {
             request.resultTypes = [.address, .pointOfInterest]
             return (try? await MKLocalSearch(request: request).start().mapItems) ?? []
         }()
-        let marks = await coded.map { ($0.name, $0) } + found.map { ($0.name, $0.placemark as CLPlacemark) }
+        let marks = await coded.map { ($0.name, $0, !($0.areasOfInterest ?? []).isEmpty) }
+            + found.map { ($0.name, $0.placemark as CLPlacemark, $0.pointOfInterestCategory != nil) }
         var out: [[String: Any]] = [], seen: [CLLocation] = []
-        for (title, mark) in marks {
-            guard let spot = mark.location, CLLocationCoordinate2DIsValid(spot.coordinate),
-                  !seen.contains(where: { $0.distance(from: spot) < 60 }) else { continue }
+        for (title, mark, poi) in marks {
+            guard let spot = mark.location, CLLocationCoordinate2DIsValid(spot.coordinate) else { continue }
+            if let k = seen.firstIndex(where: { $0.distance(from: spot) < 60 }) { // same spot twice: keep the first, but a named place stays one
+                if poi { out[k]["poi"] = true }
+                continue
+            }
             seen.append(spot)
             let street = [mark.subThoroughfare, mark.thoroughfare].compactMap { $0 }.joined(separator: " ")
             let name = title ?? (street.isEmpty ? mark.locality ?? q : street)
             var area = [street == name ? nil : street, mark.locality].compactMap { $0 }.filter { !$0.isEmpty && $0 != name }.joined(separator: ", ")
             if area.isEmpty { area = mark.administrativeArea ?? "" }
             out.append(["name": name, "area": area, "country": mark.country ?? "", "cc": mark.isoCountryCode ?? "",
-                        "lat": spot.coordinate.latitude, "lng": spot.coordinate.longitude])
+                        "lat": spot.coordinate.latitude, "lng": spot.coordinate.longitude, "poi": poi])
             if out.count == 5 { break }
         }
         return out
