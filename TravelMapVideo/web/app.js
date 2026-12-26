@@ -23,11 +23,12 @@ const S = (name, area, cc, country, lat, lng) => ({ name, area, cc, country, lat
 const sample = () => ({ title: 'Two weeks around the Med', unit: 'km', pace: 'normal', color: '#ff4b2e', sample: true, shots: [], modes: ['train', 'car', 'ship', 'plane'], stops: [S('Lisbon', '', 'PT', 'Portugal', 38.717, -9.133), S('Madrid', '', 'ES', 'Spain', 40.417, -3.703), S('Barcelona', 'Catalonia', 'ES', 'Spain', 41.389, 2.159), S('Rome', 'Lazio', 'IT', 'Italy', 41.892, 12.511), S('Athens', '', 'GR', 'Greece', 37.984, 23.728)] });
 const KEY = 'travel-map-video:trip'; let trip, open = -1, routes = [], tl = null, now = 0, playing = false, locked = false, version = 0;
 const num = (x, m) => Number.isFinite(x) && Math.abs(x) <= m, str = (x, n = 80) => typeof x === 'string' ? x.slice(0, n) : '';
-const clean = t => ({ title: str(t.title, 60), unit: t.unit === 'mi' ? 'mi' : 'km', pace: ['quick', 'slow'].includes(t.pace) ? t.pace : 'normal', color: COLORS.some(c => c[0] === t.color) ? t.color : COLORS[0][0], sample: !!t.sample, built: !!t.built, shots: (Array.isArray(t.shots) ? t.shots : []).filter(s => typeof s?.id === 'string').slice(0, 30).map(s => ({ id: s.id, ...(num(s.at, 1e14) ? { at: s.at } : {}), ...(num(s.lat, 84) && num(s.lng, 180) ? { lat: s.lat, lng: s.lng } : {}) })),
-  style: Engine.STYLES.includes(t.style) ? t.style : 'classic',
+const clean = t => ({ title: str(t.title, 60), unit: t.unit === 'mi' ? 'mi' : 'km', pace: ['quick', 'slow'].includes(t.pace) ? t.pace : 'normal', color: COLORS.some(c => c[0] === t.color) ? t.color : COLORS[0][0], sample: !!t.sample, built: !!t.built, recorded: !!t.recorded, shots: (Array.isArray(t.shots) ? t.shots : []).filter(s => typeof s?.id === 'string').slice(0, 30).map(s => ({ id: s.id, ...(num(s.at, 1e14) ? { at: s.at } : {}), ...(num(s.lat, 84) && num(s.lng, 180) ? { lat: s.lat, lng: s.lng } : {}) })),
+  style: Engine.STYLES.includes(t.style) ? t.style : 'classic', shape: Engine.SHAPES.includes(t.shape) ? t.shape : 'tall',
+  tracks: Object.fromEntries(Object.entries(t.tracks && typeof t.tracks === 'object' ? t.tracks : {}).filter(([k, v]) => Array.isArray(v?.path) && v.path.length >= 4 && v.path.length <= 4000 && v.path.every(Number.isFinite) && num(v.km, 4e4)).slice(0, 30).map(([k, v]) => [k, { path: v.path, km: v.km, ...(num(v.h, 1e4) ? { h: v.h } : {}) }])),
   captions: Object.fromEntries(Object.entries(t.captions && typeof t.captions === 'object' ? t.captions : {}).filter(([k, v]) => typeof v === 'string' && v.trim()).slice(0, 60).map(([k, v]) => [k, v.slice(0, 40)])),
   credits: Object.fromEntries(Object.entries(t.credits && typeof t.credits === 'object' ? t.credits : {}).filter(([k, v]) => typeof v === 'string').slice(0, 60).map(([k, v]) => [k, v.slice(0, 120)])),
-  modes: t.modes.map(m => RIDES[m] ? m : 'car'), stops: t.stops.map(s => ({ name: str(s?.name), area: str(s?.area), cc: str(s?.cc, 3), country: str(s?.country), ...(num(s?.lat, 85) && num(s?.lng, 180) ? { lat: s.lat, lng: s.lng } : {}), via: !!s?.via, photos: Array.isArray(s?.photos) ? s.photos.filter(x => typeof x === 'string').slice(0, 5) : [] })) });
+  modes: t.modes.map(m => RIDES[m] ? m : 'car'), stops: t.stops.map(s => ({ name: str(s?.name), area: str(s?.area), cc: str(s?.cc, 3), country: str(s?.country), ...(num(s?.lat, 85) && num(s?.lng, 180) ? { lat: s.lat, lng: s.lng } : {}), ...(num(s?.at, 1e14) ? { at: s.at } : {}), via: !!s?.via, photos: Array.isArray(s?.photos) ? s.photos.filter(x => typeof x === 'string').slice(0, 5) : [] })) });
 const valid = t => t && Array.isArray(t.stops) && t.stops.length > 1 && Array.isArray(t.modes) && t.modes.length === t.stops.length - 1;
 const hot = window.claude?.hot;
 function boot(d) { let t = d?.trip; if (!valid(t)) try { t = JSON.parse(localStorage.getItem(KEY)); } catch {} trip = valid(t) ? clean(t) : sample(); fields(); list(); changed(true); loadPhotos(); }
@@ -37,9 +38,9 @@ const placed = s => Number.isFinite(s.lat) && Number.isFinite(s.lng), isVia = i 
 const where = s => [...new Set([s.area, s.country])].filter(x => x && !(x === s.name || (x === s.area && x.includes(s.name)))).join(', ');
 const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
-function fields() { $('title').value = trip.title; for (const k of ['pace', 'unit', 'color', 'style']) { const e = document.querySelector(`input[name=${k}][value="${trip[k]}"]`); if (e) e.checked = true; } }
+function fields() { $('title').value = trip.title; for (const k of ['pace', 'unit', 'color', 'style', 'shape']) { const e = document.querySelector(`input[name=${k}][value="${trip[k]}"]`); if (e) e.checked = true; } }
 function list() {
-  $('note').textContent = trip.sample ? 'This is a sample trip. Change any place, or start a new trip.' : trip.built ? 'Built from your photos. Check the places, and pick the vehicle you used: those are guesses.' : 'Type a town, or paste a Google Maps link or coordinates.';
+  $('note').textContent = trip.sample ? 'This is a sample trip. Change any place, or start a new trip.' : trip.recorded ? 'Made from your recorded route. Check the place names, and tap a route to change the vehicle: those are guesses.' : trip.built ? 'Built from your photos. Check the places, and pick the vehicle you used: those are guesses.' : 'Type a town, or paste a Google Maps link or coordinates.';
   const n = trip.stops.length;
   $('list').innerHTML = trip.stops.map((s, i) => { const v = isVia(i), last = i === n - 1;
     return `<li><div class="stop${v ? ' via' : ''}" data-i="${i}"><span class="dot"></span><div class="in"><input id="s${i}" value="${esc(s.name)}" placeholder="${i ? 'Next place' : 'Where does it start?'}" aria-label="Place ${i + 1}" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="g${i}">
@@ -119,7 +120,7 @@ async function plan(ph) { // ph: photos with place and time, oldest first
   // vehicles are guesses; a huge road detour means water in between
   const modes = []; for (let i = 1; i < S.length; i++) { const a = S[i - 1], b = S[i], d = D(a.s, b.s), h = Math.max(.2, (b.c.p[0].at - a.c.p.at(-1).at) / 36e5); let m = d > 700 || d > 120 && d / h > 140 ? 'plane' : 'car'; if (m === 'car') { const r = await routed(a.s, b.s, 'car'); if (r.note || r.km > d * 1.9 + 20) m = d > 300 ? 'plane' : (await routed(a.s, b.s, 'ship')).note ? 'car' : 'ship'; } modes.push(m); }
   const d0 = new Date(ph[0].at), land = [...new Set(S.map(x => x.s.country).filter(Boolean))], when = d0.toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-  return { stops: S.map(x => ({ ...x.s, via: false, photos: [] })), modes, title: (land.length && land.length < 3 ? land.join(' and ') + ', ' : '') + when };
+  return { stops: S.map(x => ({ ...x.s, at: x.c.p[0].at, via: false, photos: [] })), modes, title: (land.length && land.length < 3 ? land.join(' and ') + ', ' : '') + when };
 }
 const spread = (a, n) => a.length <= n ? a : Array.from({ length: n }, (_, i) => a[Math.round(i * (a.length - 1) / (n - 1))]);
 $('build').onclick = () => $('buildfiles').click();
@@ -132,7 +133,7 @@ $('buildfiles').onchange = async e => {
     const legs = await Promise.all(t.modes.map(async (m, i) => ({ ...await routed(t.stops[i], t.stops[i + 1], m) }))), at = placeShots(ph, t.stops, legs), groups = new Map(); ph.forEach((p, i) => { const o = at[i]; if (o.why) return; const k = o.stop !== undefined ? 's' + o.stop : 'l' + o.leg; groups.set(k, [...(groups.get(k) || []), p]); });
     let use = [...groups].flatMap(([k, g]) => spread(g, k[0] === 's' ? 3 : 4)); if (use.length > 30) use = spread(use, 30); use.sort((a, b) => a.at - b.at); const shots = []; let bad = 0, n = 0;
     for (const p of use) { btn.textContent = `Adding ${++n} of ${use.length}`; try { const c = await picture(p.f), id = crypto.randomUUID?.() || Date.now() + '-' + Math.random(), b = await new Promise(y => c.toBlob(y, 'image/jpeg', .9)); if (!b) throw 0; hold(id, b, c); idb('readwrite', o => o.put(b, id)); shots.push({ id, lat: p.lat, lng: p.lng, at: p.at }); } catch { bad++; } }
-    trip = { ...trip, sample: false, built: true, title: t.title.slice(0, 60), stops: t.stops, modes: t.modes, shots }; open = -1; now = .5; say(''); fields(); list(); await changed(); toast(`Trip built with ${shots.length} of ${fs.length} photos`, old); if (bad && !shots.length) say('The trip is ready, but the pictures couldn\'t be opened here. Try JPEG photos.');
+    trip = { ...trip, sample: false, built: true, recorded: false, title: t.title.slice(0, 60), stops: t.stops, modes: t.modes, shots }; open = -1; now = .5; say(''); fields(); list(); await changed(); toast(`Trip built with ${shots.length} of ${fs.length} photos`, old); if (bad && !shots.length) say('The trip is ready, but the pictures couldn\'t be opened here. Try JPEG photos.');
   } catch (err) { console.error(err); say('The trip couldn\'t be built. Check your connection and try again.'); } finally { btn.disabled = false; btn.textContent = label; }
 };
 let spots = [];
@@ -217,34 +218,72 @@ $('opts').addEventListener('change', e => { const k = e.target.name; if (k) { tr
 
 /* ---------- routes and timeline ---------- */
 const cache = new Map();
-const routed = (a, b, mode) => { const k = [a.lat, a.lng, b.lat, b.lng, mode].join(); if (!cache.has(k)) cache.set(k, ask({ a, b, mode }).catch(e => { cache.delete(k); throw e; })); return cache.get(k); };
+const tkey = (a, b) => [a.lat, a.lng, b.lat, b.lng].map(x => (+x).toFixed(5)).join(); // a recorded journey belongs to exactly these two pins
+const routed = (a, b, mode) => { const tr = trip.tracks?.[tkey(a, b)]; if (tr) return Promise.resolve({ path: tr.path, km: tr.km, hours: tr.h }); const k = [a.lat, a.lng, b.lat, b.lng, mode].join(); if (!cache.has(k)) cache.set(k, ask({ a, b, mode }).catch(e => { cache.delete(k); throw e; })); return cache.get(k); };
 const drop = () => { tl = null; $('export').disabled = true; $('sum').textContent = 'Add your places'; tray(); };
 async function changed(first) {
   store(); const v = ++version, st = trip.stops; $('export').disabled = true; if (st.some(s => !placed(s))) { routes = []; drop(); $('sum').textContent = st.filter(placed).length < 2 ? 'Add at least two places' : 'One place still needs a match'; return hints(); }
   const modes = []; trip.modes.forEach((m, i) => modes[i] = isVia(i) ? modes[i - 1] : m);
   let r; try { r = await Promise.all(modes.map((m, i) => routed(st[i], st[i + 1], m))); } catch { if (v !== version) return; routes = []; drop(); $('sum').textContent = 'Route not loaded'; hints(); say('The route data didn\'t load. Check your connection.', () => changed()); return; }
   if (v !== version) return; if (retry) say(''); routes = r; hints();
-  const legs = [], stops = [st[0]]; r.forEach((x, i) => { if (isVia(i)) { const l = legs.at(-1), o = Math.round((l.path.at(-2) - x.path[0]) / 360) * 360; l.path = l.path.concat(x.path.map((c, j) => j % 2 ? c : c + o)); l.km += x.km; } else legs.push({ mode: modes[i], path: x.path, km: x.km }); if (!isVia(i + 1)) stops.push(st[i + 1]); });
+  const legs = [], stops = [st[0]]; r.forEach((x, i) => { if (isVia(i)) { const l = legs.at(-1), o = Math.round((l.path.at(-2) - x.path[0]) / 360) * 360; l.path = l.path.concat(x.path.map((c, j) => j % 2 ? c : c + o)); l.km += x.km; } else legs.push({ mode: modes[i], path: x.path, km: x.km, ...(x.hours ? { hours: x.hours } : {}) }); if (!isVia(i + 1)) stops.push(st[i + 1]); });
   const seen = stops.map(s => (s.photos || []).length), auto = stops.map(() => []); legs.forEach(l => l.shots = []);
   const put = placeShots(trip.shots, stops, legs); spots = trip.shots.map((s, i) => { const o = put[i], pic = pics.get(s.id); if (!pic) return o; if (o.leg !== undefined) legs[o.leg].shots.push({ id: s.id, lat: s.lat, lng: s.lng, pic }); else if (o.stop !== undefined) { if (seen[o.stop] >= MAX) return { ...o, full: true }; seen[o.stop]++; auto[o.stop].push(pic); } return o; });
   for (const [k, p] of pics) p.caption = trip.captions?.[k] || '';
-  tl = Engine.build({ title: trip.title.trim() || 'My trip', unit: trip.unit, pace: trip.pace, color: trip.color, style: trip.style, stops: stops.map((s, i) => ({ ...s, k: st.indexOf(s), sub: where(s), pics: [...(s.photos || []).map(k => pics.get(k)).filter(Boolean), ...auto[i]] })), legs }); tray();
+  const when = stops.map(() => 0); put.forEach((o, i) => { const at = trip.shots[i].at; if (o.stop !== undefined && at && (!when[o.stop] || at < when[o.stop])) when[o.stop] = at; });
+  tl = Engine.build({ title: trip.title.trim() || 'My trip', unit: trip.unit, pace: trip.pace, color: trip.color, style: trip.style, shape: trip.shape, stops: stops.map((s, i) => ({ ...s, at: s.at || when[i] || undefined, k: st.indexOf(s), sub: where(s), pics: [...(s.photos || []).map(k => pics.get(k)).filter(Boolean), ...auto[i]] })), legs }); tray(); fit();
   if (first) { const p = tl.ph.find(p => p.type === 'leg' && p.i === Math.min(1, legs.length - 1)); now = p.a + (p.b - p.a) * .52; } now = Math.min(now, tl.dur - .01);
   $('sum').innerHTML = `${esc(Engine.dist(tl, tl.km))}<small>${fmt(tl.dur)} video</small>`; $('export').disabled = false; paint();
 }
 
 /* ---------- preview ---------- */
 const cv = $('cv'), PW = Math.min(720, Math.round(innerWidth < 860 ? 540 : 640) & ~1); Engine.size(cv, PW);
+// the preview follows the video's shape: tall, square or wide
+let shown = 'tall'; const pw = () => ({ tall: PW, square: Math.round(PW * 1.2) & ~1, wide: Math.round(PW * 1.6) & ~1 })[shown];
+function fit() { const sh = trip.shape || 'tall'; if (sh === shown && cv.width === pw()) return; shown = sh; $('frame').dataset.shape = sh; Engine.size(cv, pw()); }
 let asked = false; const paint = () => { if (!asked && !locked) { asked = true; requestAnimationFrame(() => { asked = false; if (tl && !locked && !playing) frame(); }); } };
 function frame() { const miss = Engine.draw(cv, tl, now); $('seek').value = now / tl.dur * 1000; $('time').textContent = `${fmt(now)} / ${fmt(tl.dur)}`; return miss; }
 Engine.onload = paint; document.addEventListener('visibilitychange', () => { if (document.hidden && playing) pause(); }); Engine.ready.then(paint).catch(() => say('The map didn\'t load. Check your connection and reload the page.')); document.fonts?.load('700 40px "Barlow Condensed"').then(() => document.fonts.load('500 40px "Barlow Condensed"')).then(paint);
 let lastT = 0, warmT = -9;
-function run(ts) { if (!playing) return; if (!tl) return pause(); const dt = Math.min(.1, (ts - lastT) / 1000); lastT = ts; if (now - warmT > 1 || now < warmT) { warmT = now; Engine.warm(tl, now, PW); } now += dt; if (now >= tl.dur) { now = tl.dur - .01; frame(); return pause(); } frame(); requestAnimationFrame(run); }
-function play() { if (!tl || locked) return; if (now > tl.dur - .1) now = 0; playing = true; icons(); lastT = performance.now(); Engine.settle(tl, now, PW).then(() => { lastT = performance.now(); requestAnimationFrame(run); }); }
+function run(ts) { if (!playing) return; if (!tl) return pause(); const dt = Math.min(.1, (ts - lastT) / 1000); lastT = ts; if (now - warmT > 1 || now < warmT) { warmT = now; Engine.warm(tl, now, pw()); } now += dt; if (now >= tl.dur) { now = tl.dur - .01; frame(); return pause(); } frame(); requestAnimationFrame(run); }
+function play() { if (!tl || locked) return; if (now > tl.dur - .1) now = 0; playing = true; icons(); lastT = performance.now(); Engine.settle(tl, now, pw()).then(() => { lastT = performance.now(); requestAnimationFrame(run); }); }
 function pause() { playing = false; icons(); }
 const icons = () => { $('ico').setAttribute('d', playing ? 'M6 4h4v16H6zM14 4h4v16h-4z' : 'M7 4v16l13-8z'); $('play').setAttribute('aria-label', playing ? 'Pause' : 'Play'); $('big').setAttribute('aria-label', playing ? 'Pause preview' : 'Play preview'); $('big').firstElementChild.style.opacity = playing ? 0 : .92; };
 $('play').onclick = $('big').onclick = () => { if (!playing && now > 0 && !play.used) now = 0; play.used = 1; playing ? pause() : play(); };
 $('seek').oninput = e => { if (!tl) return; pause(); play.used = 1; now = e.target.value / 1000 * tl.dur; paint(); };
+
+/* ---------- recording a trip from the phone's location ---------- */
+// The app keeps the points (also in the background). Stop turns them into places and journeys: a place is wherever you
+// stayed 40 minutes or more, plus where you started and finished; each journey follows the recorded line.
+const REC = window.nativeRec, STAY = 40 * 60;
+let recTimer;
+async function recShow() { if (!REC) return; let st; try { st = await REC.status(); } catch { return; } const on = !!st?.on;
+  $('rec').hidden = false; $('recgo').textContent = on ? 'Stop and make my trip' : 'Record my trip'; $('recgo').classList.toggle('solid', on); $('recgo').classList.toggle('line', !on); $('recdrop').hidden = !on;
+  $('recnote').textContent = on ? `Recording since ${new Date(st.since * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })} · ${st.km} km so far. You can lock the phone or use other apps.` : 'Turn this on when you set off. The app follows your route, also in the background, and finds the places where you stayed.';
+  clearTimeout(recTimer); if (on) recTimer = setTimeout(recShow, 8000); }
+async function fromTrack(flat) {
+  const P = []; for (let i = 0; i + 2 < flat.length; i += 3) P.push({ t: flat[i], lat: flat[i + 1], lng: flat[i + 2] });
+  if (P.length < 2) return null; const d = (a, b) => KM(a.lng, a.lat, b.lng, b.lat);
+  const st = [{ a: 0, b: 0 }]; for (let i = 1; i < P.length; i++) if (P[i].t - P[i - 1].t >= STAY && d(P[i - 1], P[i]) < 3) st.push({ a: i - 1, b: i }); st.push({ a: P.length - 1, b: P.length - 1 });
+  for (let i = 1; i < st.length; i++) if (d(P[st[i - 1].b], P[st[i].a]) < 15) { st[i - 1].b = st[i].b; st.splice(i--, 1); } // too close to count as a journey
+  if (st.length < 2) return null;
+  const stops = [], modes = [], tracks = {};
+  for (const s of st) { const p = P[s.a], t = await ask({ spot: p }).catch(() => null); stops.push({ ...(t || { name: 'My place', area: '', cc: '', country: '' }), lat: +p.lat.toFixed(5), lng: +p.lng.toFixed(5), at: p.t * 1000, via: false, photos: [] }); }
+  for (let i = 1; i < st.length; i++) { const seg = P.slice(st[i - 1].b, st[i].a + 1), n = Math.ceil(seg.length / 1500), path = []; let km = 0;
+    seg.forEach((p, j) => { if (j) km += d(seg[j - 1], p); if (j % n === 0 || j === seg.length - 1) path.push(p.lng, p.lat); });
+    const h = Math.max(.02, (seg.at(-1).t - seg[0].t) / 3600), v = km / h, jump = seg.some((p, j) => j && d(seg[j - 1], p) > 80);
+    modes.push(jump || v > 220 ? 'plane' : v < 6.5 && km < 25 ? 'walk' : 'car'); tracks[tkey(stops[i - 1], stops[i])] = { path, km: Math.round(km * 10) / 10, h: Math.round(h * 100) / 100 }; }
+  const land = [...new Set(stops.map(s => s.country).filter(Boolean))], when = new Date(P[0].t * 1000).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  return { stops, modes, tracks, title: (land.length && land.length < 3 ? land.join(' and ') + ', ' : '') + when };
+}
+if (REC) {
+  $('recgo').onclick = async () => { const st = await REC.status().catch(() => null);
+    if (!st?.on) { const ok = await REC.start().catch(() => null); if (!ok) say('Location is off for Travel Map. Turn it on in Settings, Travel Map, Location, then try again.'); return recShow(); }
+    await REC.stop(); recShow(); const t = await fromTrack(await REC.points().catch(() => [])); if (!t) return say('There isn\'t a journey in this recording yet: it needs at least two places more than 15 km apart.');
+    const old = structuredClone(trip); trip = { ...trip, sample: false, built: false, recorded: true, title: t.title.slice(0, 60), stops: t.stops, modes: t.modes, tracks: { ...t.tracks }, shots: [] }; open = -1; now = .5; say(''); fields(); list(); await changed(); toast(`Trip made from your route: ${t.stops.length} places`, old); };
+  $('recdrop').onclick = async () => { await REC.clear().catch(() => {}); recShow(); note('Recording discarded'); };
+  document.addEventListener('visibilitychange', () => document.hidden || recShow()); recShow();
+}
 
 /* ---------- editing on the map: drag a pin to move a place, tap a journey to change how you travelled ---------- */
 const frameEl = $('frame'), ghost = $('ghost'), menu = $('rides');
@@ -276,7 +315,7 @@ let stop = false, file = null, url = null; const FPS = 30;
 const CODECS = ['avc1.640028', 'avc1.4d0028', 'avc1.42e028', 'avc1.640032', 'avc1.42001f'];
 // Every setting this device says it supports, best first. "Supported" is not a promise: an encoder can accept
 // frames and then never answer (the iOS Simulator does this with the High profile), so make() moves on when one stalls.
-async function picks() { const ok = []; if (!window.VideoEncoder) return ok; for (const [w, h, rate] of [[1080, 1920, 11e6], [720, 1280, 6e6]]) for (const codec of CODECS) { const c = { codec, width: w, height: h, bitrate: rate, framerate: FPS, avc: { format: 'avc' } }; try { if ((await VideoEncoder.isConfigSupported(c)).supported) ok.push(c); } catch {} } return ok; }
+async function picks() { const ok = []; if (!window.VideoEncoder) return ok; for (const [w, h, rate] of { tall: [[1080, 1920, 11e6], [720, 1280, 6e6]], square: [[1080, 1080, 8e6], [720, 720, 4e6]], wide: [[1920, 1080, 11e6], [1280, 720, 6e6]] }[trip.shape || 'tall']) for (const codec of CODECS) { const c = { codec, width: w, height: h, bitrate: rate, framerate: FPS, avc: { format: 'avc' } }; try { if ((await VideoEncoder.isConfigSupported(c)).supported) ok.push(c); } catch {} } return ok; }
 const STALL = 6000; // ms an encoder may sit on a full queue, or on flush, before we try the next setting
 async function make() {
   if (!tl || locked) return; pause(); say(''); locked = true; stop = false; const T = tl; let lock, enc; const relock = () => { if (locked && !file && document.visibilityState === 'visible') navigator.wakeLock?.request('screen').then(l => lock = l).catch(() => {}); }; document.addEventListener('visibilitychange', relock);
@@ -292,7 +331,7 @@ async function make() {
     }
     if (!conf) throw Error('codec');
     finish(T);
-    if (conf.width < 1080) say('This device can only encode 720 × 1280, so the video is that size.');
+    if (conf.width < Engine.FW) say(`This device can only make the smaller size, ${conf.width} × ${conf.height}.`);
   } catch (e) {
     if (e.message !== 'stopped') { console.error(e); say(e.message === 'codec' ? 'This iPhone can\'t make the video. Update to the latest iOS and try again.' : e.message === 'lost' ? 'The phone paused the drawing. Keep this page open and on screen, then try again.' : e.message === 'map' ? 'Part of the map didn\'t load. Check your connection and try again.' : 'The video stopped before it was finished. Close other apps or tabs and try again.'); }
     back();
@@ -318,13 +357,16 @@ async function draw(T, conf, keep) {
   if (fail) throw fail; mux.finalize(); return new Blob(out, { type: 'video/mp4' });
 }
 function finish(T) { cv.hidden = true; url = URL.createObjectURL(file); const v = document.createElement('video'); Object.assign(v, { src: url, controls: true, playsInline: true, loop: true, muted: true, id: 'vid' }); $('frame').prepend(v); v.play().catch(() => {}); $('done').hidden = false; $('make').hidden = true; $('form').inert = false; $('save').focus({ preventScroll: true }); }
-function back() { locked = false; $('vid')?.remove(); if (url) URL.revokeObjectURL(url); url = file = null; cv.hidden = false; Engine.size(cv, PW); $('done').hidden = true; $('make').hidden = $('big').hidden = $('bar').hidden = false; $('form').inert = false; $('export').disabled = !tl; icons(); paint(); }
+function back() { locked = false; $('vid')?.remove(); if (url) URL.revokeObjectURL(url); url = file = null; cv.hidden = false; Engine.size(cv, pw()); $('done').hidden = true; $('make').hidden = $('big').hidden = $('bar').hidden = false; $('form').inert = false; $('export').disabled = !tl; icons(); paint(); }
 // the written half of the result: journeys with distances, ready to paste as a caption
 const summary = T => [T.title, '', ...T.legs.map((l, i) => `${i + 1}. ${T.stops[i].name} to ${T.stops[i + 1].name}, ${RIDES[l.mode][0].toLowerCase()}, ${Engine.dist(T, l.kmTotal)}`), '', `Total: ${Engine.dist(T, T.km)}`].join('\n');
 $('copy').onclick = () => tl && navigator.clipboard.writeText(summary(tl)).then(() => say('Journey list copied.'), () => say(summary(tl)));
 $('export').onclick = make; $('cancel').onclick = () => stop = true; $('edit').onclick = () => { say(''); back(); };
 $('form').addEventListener('input', () => file && (say(''), back()), true); $('form').addEventListener('click', e => file && e.target.closest('button,label') && (say(''), back()), true);
 let dl; const dlReady = (window.claude?.use ? window.claude.use('downloads') : Promise.resolve(null)).then(d => dl = d).catch(() => null);
+$('share').hidden = !window.nativeShare;
+$('share').onclick = async () => { const name = (trip.title.trim() || 'My trip').replace(/[^\p{L}\p{N} _-]/gu, '').trim().replace(/\s+/g, '-') || 'My-trip';
+  try { await window.nativeShare({ filename: name + '.mp4', data: file }); say('Shared.'); } catch (e) { if (!/cancelled/.test(e?.message || '')) say('The video couldn\'t be shared. Try Save to Photos, then share it from Photos.'); } };
 $('save').onclick = async () => {
   const name = (trip.title.trim() || 'My trip').replace(/[^\p{L}\p{N} _-]/gu, '').trim().replace(/\s+/g, '-') || 'My-trip', d = dl || await Promise.race([dlReady, new Promise(r => setTimeout(r, 8000))]);
   if (!d) return say('Saving isn\'t available in this view. Open this page from your own Claude account in a browser and make the video there.');

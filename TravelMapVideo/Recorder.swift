@@ -1,0 +1,109 @@
+import CoreLocation
+import Foundation
+
+/// Records where the phone goes during a trip, also while the app is in the background, so the video can follow the
+/// real route. Points go straight to a file ("seconds,lat,lng" per line), so nothing is lost if iOS ends the app;
+/// recording picks up again the next time the app opens. Times are local wall-clock seconds, like photo times.
+@MainActor
+final class Recorder: NSObject, CLLocationManagerDelegate {
+    static let shared = Recorder()
+
+    private let manager = CLLocationManager()
+    private let file = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("trip-track.csv")
+    private var last: CLLocation?
+    private var count = 0
+    private var km = 0.0
+    private var started: Double?
+    private var waiting: CheckedContinuation<Void, Never>?
+
+    var isOn: Bool { UserDefaults.standard.bool(forKey: "recording") }
+
+    override init() {
+        super.init()
+        manager.delegate = self
+        manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+        manager.distanceFilter = 60           // a point every 60 m on the move; none while standing still
+        manager.activityType = .otherNavigation
+        manager.pausesLocationUpdatesAutomatically = false
+        manager.showsBackgroundLocationIndicator = true
+        reload()
+        if isOn { begin() }                   // the app was ended while recording: carry on
+    }
+
+    /// Starts recording; false when the person said no to location.
+    func start() async -> Bool {
+        if manager.authorizationStatus == .notDetermined {
+            await withCheckedContinuation { c in waiting = c; manager.requestWhenInUseAuthorization() }
+        }
+        guard [.authorizedWhenInUse, .authorizedAlways].contains(manager.authorizationStatus) else { return false }
+        if !isOn {
+            try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? Data().write(to: file)
+            last = nil; count = 0; km = 0; started = Self.now()
+            UserDefaults.standard.set(started, forKey: "recordingStarted")
+        }
+        UserDefaults.standard.set(true, forKey: "recording")
+        begin()
+        return true
+    }
+
+    func stop() {
+        UserDefaults.standard.set(false, forKey: "recording")
+        manager.allowsBackgroundLocationUpdates = false
+        manager.stopUpdatingLocation()
+    }
+
+    func clear() { stop(); try? FileManager.default.removeItem(at: file); last = nil; count = 0; km = 0; started = nil }
+
+    func status() -> [String: Any] {
+        ["on": isOn, "points": count, "km": (km * 10).rounded() / 10, "since": started ?? 0,
+         "allowed": manager.authorizationStatus != .denied && manager.authorizationStatus != .restricted]
+    }
+
+    /// Every point so far, flat: [seconds, lat, lng, seconds, lat, lng, ...].
+    func points() -> [Double] {
+        guard let text = try? String(contentsOf: file, encoding: .utf8) else { return [] }
+        return text.split(separator: "\n").flatMap { line -> [Double] in
+            let v = line.split(separator: ",").compactMap { Double($0) }
+            return v.count == 3 ? v : []
+        }
+    }
+
+    private func begin() {
+        manager.allowsBackgroundLocationUpdates = true
+        manager.startUpdatingLocation()
+    }
+
+    private func reload() {
+        let p = points(); count = p.count / 3; km = 0
+        started = UserDefaults.standard.object(forKey: "recordingStarted") as? Double
+        var prev: CLLocation?
+        for i in stride(from: 0, to: p.count, by: 3) {
+            let here = CLLocation(latitude: p[i + 1], longitude: p[i + 2])
+            if let prev { km += here.distance(from: prev) / 1000 }
+            prev = here
+        }
+        last = prev
+    }
+
+    private static func now(_ date: Date = Date()) -> Double {
+        date.timeIntervalSince1970 + Double(TimeZone.current.secondsFromGMT(for: date))
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        Task { @MainActor in
+            for loc in locations where loc.horizontalAccuracy >= 0 && loc.horizontalAccuracy < 200 {
+                if let last, loc.distance(from: last) < 40 { continue }
+                if let last { km += loc.distance(from: last) / 1000 }
+                last = loc; count += 1
+                let line = String(format: "%.0f,%.6f,%.6f\n", Self.now(loc.timestamp), loc.coordinate.latitude, loc.coordinate.longitude)
+                if let h = try? FileHandle(forWritingTo: file) { h.seekToEndOfFile(); h.write(Data(line.utf8)); try? h.close() }
+            }
+        }
+    }
+
+    nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        Task { @MainActor in waiting?.resume(); waiting = nil }
+    }
+}
