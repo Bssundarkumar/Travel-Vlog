@@ -224,33 +224,48 @@ let retry = false;
 function say(s, again) { const m = $('msg'); m.textContent = s; m.hidden = !s; retry = !!again; if (again) { const b = document.createElement('button'); b.className = 'line'; b.textContent = 'Try again'; b.onclick = () => { say(''); again(); }; m.append(' ', b); } }
 let stop = false, file = null, url = null; const FPS = 30;
 const CODECS = ['avc1.640028', 'avc1.4d0028', 'avc1.42e028', 'avc1.640032', 'avc1.42001f'];
-async function pick() { if (!window.VideoEncoder) return null; for (const [w, h, rate] of [[1080, 1920, 11e6], [720, 1280, 6e6]]) for (const codec of CODECS) { const c = { codec, width: w, height: h, bitrate: rate, framerate: FPS, avc: { format: 'avc' } }; try { if ((await VideoEncoder.isConfigSupported(c)).supported) return c; } catch {} } return null; }
+// Every setting this device says it supports, best first. "Supported" is not a promise: an encoder can accept
+// frames and then never answer (the iOS Simulator does this with the High profile), so make() moves on when one stalls.
+async function picks() { const ok = []; if (!window.VideoEncoder) return ok; for (const [w, h, rate] of [[1080, 1920, 11e6], [720, 1280, 6e6]]) for (const codec of CODECS) { const c = { codec, width: w, height: h, bitrate: rate, framerate: FPS, avc: { format: 'avc' } }; try { if ((await VideoEncoder.isConfigSupported(c)).supported) ok.push(c); } catch {} } return ok; }
+const STALL = 6000; // ms an encoder may sit on a full queue, or on flush, before we try the next setting
 async function make() {
   if (!tl || locked) return; pause(); say(''); locked = true; stop = false; const T = tl; let lock, enc; const relock = () => { if (locked && !file && document.visibilityState === 'visible') navigator.wakeLock?.request('screen').then(l => lock = l).catch(() => {}); }; document.addEventListener('visibilitychange', relock);
   $('busy').hidden = false; $('big').hidden = true; $('bar').hidden = true; $('export').disabled = true; $('form').inert = true; $('pct').textContent = '0%'; $('prog').style.setProperty('--p', '0%'); $('show').scrollIntoView({ block: 'start' });
   try { lock = await navigator.wakeLock?.request('screen'); } catch {}
   try {
-    const conf = await pick(); if (!conf) throw Error('codec'); let fail = null;
+    const confs = await picks(); if (!confs.length) throw Error('codec');
     await Promise.race([Promise.all([500, 600, 700].map(w => document.fonts.load(`${w} 40px "Barlow Condensed"`))), new Promise(r => setTimeout(r, 4000))]).catch(() => {});
-    const out = []; let size = 0; // pieces of the finished file; no second full copy in memory
-    const onData = (d, pos) => { if (pos === size) { out.push(d.slice()); size += d.length; return; } let at = 0; for (const c of out) { const a = Math.max(pos, at), b = Math.min(pos + d.length, at + c.length); if (a < b) c.set(d.subarray(a - pos, b - pos), a - at); at += c.length; } if (pos + d.length > size) { out.push(d.slice(size - pos)); size = pos + d.length; } };
-    const mux = new Mp4Muxer.Muxer({ target: new Mp4Muxer.StreamTarget({ onData }), video: { codec: 'avc', width: conf.width, height: conf.height, frameRate: FPS }, fastStart: 'in-memory' });
-    enc = new VideoEncoder({ output: (c, m) => mux.addVideoChunk(c, m), error: e => fail = e }); enc.configure(conf); Engine.size(cv, conf.width);
-    const N = Math.round(T.dur * FPS), t0 = performance.now();
-    for (let i = 0; i < N; i++) {
-      if (stop) throw Error('stopped'); if (fail) throw fail; const t = i / FPS;
-      if (!await Engine.settle(T, t, conf.width, () => stop)) { if (stop) throw Error('stopped'); throw Error(Engine.lost ? 'lost' : 'map'); }
-      if (i % 30 === 0) Engine.warm(T, t + 1, conf.width, 2); Engine.draw(cv, T, t);
-      const f = new VideoFrame(cv, { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS) }); enc.encode(f, { keyFrame: i % 60 === 0 }); f.close();
-      while (enc.encodeQueueSize > 3 && !fail) await new Promise(r => setTimeout(r, 4));
-      if (i % 6 === 0) { const p = i / N * 100, left = (performance.now() - t0) / (i + 1) * (N - i) / 1000; $('pct').textContent = Math.floor(p) + '%'; $('prog').style.setProperty('--p', p + '%'); if (i > 60) $('stage').textContent = `${left > 75 ? 'About ' + Math.ceil(left / 60) + ' min' : 'Less than ' + Math.max(10, Math.ceil(left / 10) * 10) + ' s'} left. Keep this screen open.`; await new Promise(r => setTimeout(r)); }
+    let conf;
+    for (const c of confs) {
+      try { file = await draw(T, c, e => enc = e); conf = c; break; }
+      catch (e) { if (e.message !== 'stall') throw e; console.warn('encoder stalled, trying the next setting', c); try { if (enc.state !== 'closed') enc.close(); } catch {} $('pct').textContent = '0%'; $('prog').style.setProperty('--p', '0%'); }
     }
-    await enc.flush(); if (fail) throw fail; mux.finalize(); file = new Blob(out, { type: 'video/mp4' }); finish(T);
+    if (!conf) throw Error('codec');
+    finish(T);
     if (conf.width < 1080) say('This device can only encode 720 × 1280, so the video is that size.');
   } catch (e) {
     if (e.message !== 'stopped') { console.error(e); say(e.message === 'codec' ? 'This iPhone can\'t make the video. Update to the latest iOS and try again.' : e.message === 'lost' ? 'The phone paused the drawing. Keep this page open and on screen, then try again.' : e.message === 'map' ? 'Part of the map didn\'t load. Check your connection and try again.' : 'The video stopped before it was finished. Close other apps or tabs and try again.'); }
     back();
   } finally { document.removeEventListener('visibilitychange', relock); try { if (enc && enc.state !== 'closed') enc.close(); } catch {} lock?.release?.().catch(() => {}); $('busy').hidden = true; $('stage').textContent = 'Drawing your video. Keep this screen open.'; }
+}
+// Draws and encodes the whole video with one encoder setting. Throws Error('stall') when the encoder stops answering.
+async function draw(T, conf, keep) {
+  let fail = null;
+  const out = []; let size = 0; // pieces of the finished file; no second full copy in memory
+  const onData = (d, pos) => { if (pos === size) { out.push(d.slice()); size += d.length; return; } let at = 0; for (const c of out) { const a = Math.max(pos, at), b = Math.min(pos + d.length, at + c.length); if (a < b) c.set(d.subarray(a - pos, b - pos), a - at); at += c.length; } if (pos + d.length > size) { out.push(d.slice(size - pos)); size = pos + d.length; } };
+  const mux = new Mp4Muxer.Muxer({ target: new Mp4Muxer.StreamTarget({ onData }), video: { codec: 'avc', width: conf.width, height: conf.height, frameRate: FPS }, fastStart: 'in-memory' });
+  const enc = new VideoEncoder({ output: (c, m) => mux.addVideoChunk(c, m), error: e => fail = e }); keep(enc); enc.configure(conf); Engine.size(cv, conf.width);
+  const N = Math.round(T.dur * FPS), t0 = performance.now();
+  for (let i = 0; i < N; i++) {
+    if (stop) throw Error('stopped'); if (fail) throw fail; const t = i / FPS;
+    if (!await Engine.settle(T, t, conf.width, () => stop)) { if (stop) throw Error('stopped'); throw Error(Engine.lost ? 'lost' : 'map'); }
+    if (i % 30 === 0) Engine.warm(T, t + 1, conf.width, 2); Engine.draw(cv, T, t);
+    const f = new VideoFrame(cv, { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS) }); enc.encode(f, { keyFrame: i % 60 === 0 }); f.close();
+    const w0 = performance.now(); while (enc.encodeQueueSize > 3 && !fail) { if (stop) throw Error('stopped'); if (performance.now() - w0 > STALL) throw Error('stall'); await new Promise(r => setTimeout(r, 4)); }
+    if (i % 6 === 0) { const p = i / N * 100, left = (performance.now() - t0) / (i + 1) * (N - i) / 1000; $('pct').textContent = Math.floor(p) + '%'; $('prog').style.setProperty('--p', p + '%'); if (i > 60) $('stage').textContent = `${left > 75 ? 'About ' + Math.ceil(left / 60) + ' min' : 'Less than ' + Math.max(10, Math.ceil(left / 10) * 10) + ' s'} left. Keep this screen open.`; await new Promise(r => setTimeout(r)); }
+  }
+  let timer; await Promise.race([enc.flush(), new Promise((_, n) => timer = setTimeout(() => n(Error('stall')), STALL))]).finally(() => clearTimeout(timer));
+  if (fail) throw fail; mux.finalize(); return new Blob(out, { type: 'video/mp4' });
 }
 function finish(T) { cv.hidden = true; url = URL.createObjectURL(file); const v = document.createElement('video'); Object.assign(v, { src: url, controls: true, playsInline: true, loop: true, muted: true, id: 'vid' }); $('frame').prepend(v); v.play().catch(() => {}); $('done').hidden = false; $('make').hidden = true; $('form').inert = false; $('save').focus({ preventScroll: true }); }
 function back() { locked = false; $('vid')?.remove(); if (url) URL.revokeObjectURL(url); url = file = null; cv.hidden = false; Engine.size(cv, PW); $('done').hidden = true; $('make').hidden = $('big').hidden = $('bar').hidden = false; $('form').inert = false; $('export').disabled = !tl; icons(); paint(); }
