@@ -39,7 +39,7 @@ function list() {
   $('note').textContent = trip.sample ? 'This is a sample trip. Change any place, or start a new trip.' : trip.built ? 'Built from your photos. Check the places, and pick the vehicle you used: those are guesses.' : 'Type a town, or paste a Google Maps link or coordinates.';
   const n = trip.stops.length;
   $('list').innerHTML = trip.stops.map((s, i) => { const v = isVia(i), last = i === n - 1;
-    return `<li><div class="stop${v ? ' via' : ''}" data-i="${i}"><span class="dot"></span><div class="in"><input id="s${i}" value="${esc(s.name)}" placeholder="${i ? 'Next place' : 'Where does it start?'}" aria-label="Place ${i + 1}" autocomplete="off" autocapitalize="words" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="g${i}">
+    return `<li><div class="stop${v ? ' via' : ''}" data-i="${i}"><span class="dot"></span><div class="in"><input id="s${i}" value="${esc(s.name)}" placeholder="${i ? 'Next place' : 'Where does it start?'}" aria-label="Place ${i + 1}" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="g${i}">
 <small></small></div><button class="more" id="m${i}" aria-label="Options for ${esc(s.name) || 'this place'}" aria-expanded="${open === i}"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
 ${open === i ? `<div class="tools"><button data-a="rename" ${placed(s) ? '' : 'disabled'}>Rename on video</button>${i && !last ? `<button data-a="via">${s.via ? 'Stop here' : 'Only pass through'}</button>` : ''}<button data-a="up" ${i ? '' : 'disabled'}>Move up</button><button data-a="down" ${last ? 'disabled' : ''}>Move down</button><button data-a="insert">Add a place after</button><button data-a="del" ${n < 3 ? 'disabled' : ''}>Remove</button></div>` : ''}</div>
 ${placed(s) && !v ? `<div class="pics" data-i="${i}">${(s.photos || []).filter(k => pics.has(k)).map((k, n) => `<button data-k="${esc(k)}" aria-label="Remove photo ${n + 1} of ${esc(s.name)}"><img src="${pics.get(k).url}" alt=""><b aria-hidden="true">×</b></button>`).join('')}${(s.photos || []).length < MAX ? `<button class="addp" id="f${i}" aria-label="Add photos of ${esc(s.name)}">${s.photos?.length ? '+' : 'Add photos'}</button>` : ''}</div>` : ''}${last ? '' : `<div class="go${v ? ' thin' : ''}" data-i="${i}"><div>${v ? '' : `<div class="ride" role="radiogroup" aria-label="How you travelled from ${esc(s.name) || 'this place'}">${Object.entries(RIDES).map(([k, [t, d]]) => `<label title="${t}"><input type="radio" name="r${i}" id="r${i}${k}" value="${k}" aria-label="${t}" ${trip.modes[i] === k ? 'checked' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg></label>`).join('')}</div>`}<p class="km"></p></div></div>`}</li>`; }).join('');
@@ -157,11 +157,25 @@ function parse(t) {
 let sug = null, timer, qn = 0;
 const closeSug = () => { sug?.el.remove(); if (sug) { sug.inp.setAttribute('aria-expanded', 'false'); sug.inp.removeAttribute('aria-activedescendant'); } sug = null; };
 const mark = n => { sug.at = (n + sug.r.length) % sug.r.length; [...sug.el.children].forEach((c, i) => c.setAttribute('aria-selected', i === sug.at)); sug.inp.setAttribute('aria-activedescendant', sug.el.children[sug.at].id); };
+// Addresses come from Apple Maps through the iPhone app, so they are asked for only after a pause in typing,
+// and only when the text looks like more than a town name (it has a number or 3+ words) or no town matched.
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const looksLikeAddress = q => /\d/.test(q) || q.split(/\s+/).length > 2;
 async function suggest(inp, i) {
   const q = inp.value.trim(), n = ++qn; if (q.length < 2) return closeSug();
-  let r; try { r = await ask({ q }); } catch { trip.stops[i].err = 'The place list didn\'t load. Check your connection and type again.'; return hints(); } if (n !== qn || document.activeElement !== inp) return; closeSug(); if (!r.length) { trip.stops[i].err = 'No match. Try a nearby town, or paste a Google Maps link.'; return hints(); }
-  const el = document.createElement('ul'); el.className = 'sug'; el.id = 'g' + i; el.setAttribute('role', 'listbox'); r.forEach((p, k) => { const li = document.createElement('li'); li.id = `g${i}-${k}`; li.setAttribute('role', 'option'); li.append(p.name); const s = document.createElement('span'); s.textContent = '  ' + where(p); li.append(s); li.onpointerdown = e => { e.preventDefault(); choose(i, p); }; el.append(li); });
-  inp.after(el); inp.setAttribute('aria-expanded', 'true'); sug = { el, r, inp, i, at: 0 }; mark(0);
+  let towns; try { towns = await ask({ q }); } catch { towns = null; } if (n !== qn || document.activeElement !== inp) return;
+  const show = r => { closeSug(); trip.stops[i].err = undefined; hints();
+    const el = document.createElement('ul'); el.className = 'sug'; el.id = 'g' + i; el.setAttribute('role', 'listbox'); r.forEach((p, k) => { const li = document.createElement('li'); li.id = `g${i}-${k}`; li.setAttribute('role', 'option'); li.append(p.name); const s = document.createElement('span'); s.textContent = '  ' + where(p); li.append(s); li.onpointerdown = e => { e.preventDefault(); choose(i, p); }; el.append(li); });
+    inp.after(el); inp.setAttribute('aria-expanded', 'true'); sug = { el, r, inp, i, at: 0 }; mark(0); };
+  const wantAddr = window.nativePlaces && q.length >= 4 && (looksLikeAddress(q) || !towns?.length);
+  if (towns?.length && !looksLikeAddress(q)) show(towns); else closeSug();
+  if (!wantAddr) { if (!towns) { trip.stops[i].err = 'The place list didn\'t load. Check your connection and type again.'; return hints(); } if (!towns.length) { trip.stops[i].err = 'No match. Try a nearby town, or paste a Google Maps link.'; return hints(); } return; }
+  await sleep(350); if (n !== qn || document.activeElement !== inp) return;
+  let addr = []; try { addr = (await window.nativePlaces(q)) || []; } catch {} if (n !== qn || document.activeElement !== inp) return;
+  addr = addr.filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lng)).map(p => ({ ...p, pin: true }));
+  const r = looksLikeAddress(q) ? [...addr, ...(towns || [])] : [...(towns || []), ...addr];
+  if (r.length) return show(r.slice(0, 8));
+  closeSug(); trip.stops[i].err = 'No match. Check the address, or try a nearby town or a Google Maps link.'; hints();
 }
 function choose(i, p) { closeSug(); qn++; trip.stops[i] = { ...p, via: trip.stops[i].via, photos: trip.stops[i].photos }; trip.sample = false; list(); changed(); const next = trip.stops.findIndex((s, k) => k > i && !placed(s)); if (next > 0) $('s' + next).focus(); else $('s' + i)?.blur(); }
 const L = $('list');

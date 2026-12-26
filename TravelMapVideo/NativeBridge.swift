@@ -1,8 +1,9 @@
+import MapKit
 import Photos
 import UIKit
 import WebKit
 
-/// The things the page cannot do by itself: save a video to Photos and keep the screen on.
+/// The things the page cannot do by itself: save a video to Photos, keep the screen on, and look up street addresses.
 /// Each reply is (value, error); exactly one of them is set.
 final class NativeBridge: NSObject, WKScriptMessageHandlerWithReply {
     private var file: URL?
@@ -15,6 +16,8 @@ final class NativeBridge: NSObject, WKScriptMessageHandlerWithReply {
         }
         do {
             switch op {
+            case "places":
+                return (try await Self.places(body["q"] as? String ?? ""), nil)
             case "awake":
                 UIApplication.shared.isIdleTimerDisabled = body["on"] as? Bool ?? false
             case "begin":
@@ -62,6 +65,35 @@ final class NativeBridge: NSObject, WKScriptMessageHandlerWithReply {
         } catch {
             return error.localizedDescription
         }
+    }
+
+    /// Street addresses and named places for what the person typed, from Apple Maps. Needs a connection; no location permission.
+    /// The geocoder is best at full addresses, the local search at named places, so both run and the geocoder's answers come first.
+    private static func places(_ query: String) async throws -> [[String: Any]] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard q.count >= 3 else { return [] }
+        async let coded: [CLPlacemark] = (try? CLGeocoder().geocodeAddressString(q)) ?? []
+        async let found: [MKMapItem] = {
+            let request = MKLocalSearch.Request()
+            request.naturalLanguageQuery = q
+            request.resultTypes = [.address, .pointOfInterest]
+            return (try? await MKLocalSearch(request: request).start().mapItems) ?? []
+        }()
+        let marks = await coded.map { ($0.name, $0) } + found.map { ($0.name, $0.placemark as CLPlacemark) }
+        var out: [[String: Any]] = [], seen: [CLLocation] = []
+        for (title, mark) in marks {
+            guard let spot = mark.location, CLLocationCoordinate2DIsValid(spot.coordinate),
+                  !seen.contains(where: { $0.distance(from: spot) < 60 }) else { continue }
+            seen.append(spot)
+            let street = [mark.subThoroughfare, mark.thoroughfare].compactMap { $0 }.joined(separator: " ")
+            let name = title ?? (street.isEmpty ? mark.locality ?? q : street)
+            var area = [street == name ? nil : street, mark.locality].compactMap { $0 }.filter { !$0.isEmpty && $0 != name }.joined(separator: ", ")
+            if area.isEmpty { area = mark.administrativeArea ?? "" }
+            out.append(["name": name, "area": area, "country": mark.country ?? "", "cc": mark.isoCountryCode ?? "",
+                        "lat": spot.coordinate.latitude, "lng": spot.coordinate.longitude])
+            if out.count == 5 { break }
+        }
+        return out
     }
 
     private func cleanUp() {
