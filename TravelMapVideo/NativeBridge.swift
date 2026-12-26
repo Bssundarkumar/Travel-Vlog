@@ -34,13 +34,13 @@ final class NativeBridge: NSObject, WKScriptMessageHandlerWithReply {
             case "rec-start":
                 return (await Recorder.shared.start() ? Recorder.shared.status() : nil, nil)
             case "rec-stop":
-                await Recorder.shared.stop()
+                Recorder.shared.stop()
             case "rec-clear":
-                await Recorder.shared.clear()
+                Recorder.shared.clear()
             case "rec-status":
-                return (await Recorder.shared.status(), nil)
+                return (Recorder.shared.status(), nil)
             case "rec-points":
-                return (await Recorder.shared.points(), nil)
+                return (Recorder.shared.points(), nil)
             case "awake":
                 UIApplication.shared.isIdleTimerDisabled = body["on"] as? Bool ?? false
             case "begin":
