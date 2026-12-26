@@ -12,6 +12,7 @@
 		A10000000000000000000033 /* NativeBridge.swift */ = {isa = PBXBuildFile; fileRef = A10000000000000000000013 /* NativeBridge.swift */; };
 		A10000000000000000000099 /* Landmark.swift */ = {isa = PBXBuildFile; fileRef = A10000000000000000000098 /* Landmark.swift */; };
 		A100000000000000000000A1 /* Recorder.swift */ = {isa = PBXBuildFile; fileRef = A100000000000000000000A0 /* Recorder.swift */; };
+		A100000000000000000000B1 /* Picker.swift */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B0 /* Picker.swift */; };
 		A10000000000000000000034 /* Assets.xcassets */ = {isa = PBXBuildFile; fileRef = A10000000000000000000014 /* Assets.xcassets */; };
 		A10000000000000000000035 /* web */ = {isa = PBXBuildFile; fileRef = A10000000000000000000015 /* web */; };
 		A10000000000000000000036 /* PrivacyInfo.xcprivacy */ = {isa = PBXBuildFile; fileRef = A10000000000000000000016 /* PrivacyInfo.xcprivacy */; };
@@ -23,6 +24,7 @@
 		A10000000000000000000013 /* NativeBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeBridge.swift; sourceTree = "<group>"; };
 		A10000000000000000000098 /* Landmark.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Landmark.swift; sourceTree = "<group>"; };
 		A100000000000000000000A0 /* Recorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Recorder.swift; sourceTree = "<group>"; };
+		A100000000000000000000B0 /* Picker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Picker.swift; sourceTree = "<group>"; };
 		A100000000000000000000A2 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A10000000000000000000014 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A10000000000000000000015 /* web */ = {isa = PBXFileReference; lastKnownFileType = folder; path = web; sourceTree = "<group>"; };
@@ -52,6 +54,7 @@
 				A10000000000000000000013 /* NativeBridge.swift */,
 				A10000000000000000000098 /* Landmark.swift */,
 				A100000000000000000000A0 /* Recorder.swift */,
+				A100000000000000000000B0 /* Picker.swift */,
 				A100000000000000000000A2 /* Info.plist */,
 				A10000000000000000000014 /* Assets.xcassets */,
 				A10000000000000000000015 /* web */,
@@ -123,6 +126,7 @@
 				A10000000000000000000033 /* NativeBridge.swift */,
 				A10000000000000000000099 /* Landmark.swift */,
 				A100000000000000000000A1 /* Recorder.swift */,
+				A100000000000000000000B1 /* Picker.swift */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

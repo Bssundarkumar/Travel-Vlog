@@ -15,6 +15,9 @@
     window.nativeLandmark = p => call({ op: 'landmark', name: p.name, lat: p.lat, lng: p.lng }); // { data: base64 JPEG, credit } or null
     const save = f => send('finish', f);
     window.nativeShare = f => send('share', f); // the share sheet; rejects with 'cancelled' when closed
+    // the iPhone's own photo picker: [{ meta: { lat, lng, at }, load(): Promise<Blob> }], small JPEGs made on demand
+    window.nativePick = async limit => (await call({ op: 'pick', limit }) || []).map(({ id, ...meta }) => ({ meta, load: async () => { const b = await call({ op: 'pick-image', id, size: 1600 }); if (!b) throw Error('unreadable'); return new Blob([Uint8Array.from(atob(b), c => c.charCodeAt(0))], { type: 'image/jpeg' }); } }));
+    window.nativePickDone = () => call({ op: 'pick-clear' }).catch(() => {});
     window.nativeRec = { start: () => call({ op: 'rec-start' }), stop: () => call({ op: 'rec-stop' }), clear: () => call({ op: 'rec-clear' }), status: () => call({ op: 'rec-status' }), points: () => call({ op: 'rec-points' }) };
     window.claude = { use: async name => name === 'downloads' ? { save } : null };
     const wakeLock = { request: async () => { await call({ op: 'awake', on: true }); return { release: async () => { await call({ op: 'awake', on: false }); } }; } };
