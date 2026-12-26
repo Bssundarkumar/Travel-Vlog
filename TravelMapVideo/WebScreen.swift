@@ -1,7 +1,8 @@
 import SwiftUI
 import WebKit
 
-/// Shows the app's own pages, which are bundled in the "web" folder. Nothing is loaded from the internet.
+/// Shows the app's own pages, which are bundled in the "web" folder. The only thing fetched online is the
+/// street-address search, which goes through Apple Maps (see NativeBridge).
 struct WebScreen: UIViewRepresentable {
     static let start = URL(string: "travelmap://localhost/index.html")!
 
