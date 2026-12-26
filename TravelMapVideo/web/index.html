@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Travel map video</title>
+<meta name="claude:search" content="A travel map video maker. Enter the places of a trip and a vehicle for each journey, or build the trip from the time and location in your photos, preview an animated route on a NASA satellite map with 3D vehicles, add photos that pop up at each stop or, using their saved location, at the right spot along the route, then export a vertical 1080 x 1920 MP4 for Reels, Shorts and Stories. White editor beside a deep blue phone-shaped preview. Also known as a travel route animation, trip map animator or travel reel maker.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="stylesheet" href="lib/fonts.css">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0a1c21);--ink:light-dark(#0c2b30,#eaf4f5);--soft:light-dark(#4c6a70,#9dbac0);--line:light-dark(#d3dfe1,#24424a);--field:light-dark(#f1f6f6,#122b32);--sea:#0f3f6e;--go:#d93a1e;--ring:light-dark(#0f3f6e,#8fd0ff)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Barlow Condensed","Arial Narrow",sans-serif;line-height:1.05;margin:0}h1{font-size:36px;font-weight:700}h2{font-size:26px;font-weight:600}
+button,input,select{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none;min-height:44px;border-radius:10px}
+:focus-visible{outline:3px solid var(--ring);outline-offset:2px}[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+main{display:grid;grid-template-columns:minmax(0,1fr)}
+#show{background:var(--sea);color:#fff;padding:18px 16px 16px;display:grid;gap:12px;justify-items:center;--ring:#fff}
+#show h1{justify-self:start}
+#frame{position:relative;height:min(62svh,640px);aspect-ratio:9/16;border-radius:16px;overflow:hidden;background:#0b2d50;box-shadow:0 14px 40px #0006}
+#frame canvas,#frame video{width:100%;height:100%;display:block}#frame video{object-fit:contain;background:#000}
+#big{position:absolute;inset:0;width:100%;border-radius:0;display:grid;place-items:start center;padding-top:108%}#big svg{width:64px;filter:drop-shadow(0 3px 10px #0007)}
+#busy{position:absolute;inset:auto 0 0;padding:44px 18px 18px;background:linear-gradient(#02142200,#021422e6 45%);text-align:center}
+#busy b{font:700 40px/1 "Barlow Condensed",sans-serif;display:block}#busy i{display:block;height:6px;border-radius:3px;background:#fff4;margin:10px 0;overflow:hidden}#busy i::before{content:"";display:block;height:100%;width:var(--p,0%);background:#fff}
+#busy button{color:#fff;text-decoration:underline;padding:0 16px}
+#bar{display:flex;align-items:center;gap:10px;width:min(100%,420px)}#bar button{width:44px;flex:none;color:#fff}#bar svg{width:24px;display:block;margin:auto}#bar input{flex:1;accent-color:#fff;height:44px}#bar span{font-variant-numeric:tabular-nums;white-space:nowrap}
+#done{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}#msg{margin:0;text-align:center;max-width:44ch;white-space:pre-line}#msg button{color:inherit;margin:8px}
+.solid{background:var(--go);color:#fff;font-weight:600;padding:0 22px}.white{background:#fff;color:#0c2b30;font-weight:600;padding:0 22px}.line{border:1.5px solid currentColor;padding:0 18px;font-weight:500}
+@media(min-width:860px){main{grid-template-columns:minmax(0,1fr) minmax(340px,42%);min-height:100svh}#show{order:2;position:sticky;top:0;height:100svh;align-content:center}#frame{height:min(74svh,860px)}}
+</style>
+<main>
+<section id="show" aria-label="Preview">
+  <h1>Travel map video</h1>
+  <div id="frame"><canvas id="cv" width="540" height="960" role="img" aria-label="Animated preview of your trip"></canvas>
+    <button id="big" aria-label="Play preview"><svg viewBox="0 0 76 76" aria-hidden="true"><circle cx="38" cy="38" r="37" fill="#fff"/><path d="M30 23v30l25-15z" fill="#0c2b30"/></svg></button>
+    <div id="busy" hidden><b id="pct">0%</b><i id="prog"></i><span id="stage">Drawing your video. Keep this screen open.</span><br><button id="cancel">Cancel</button></div></div>
+  <div id="bar"><button id="play" aria-label="Play"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path id="ico" d="M7 4v16l13-8z"/></svg></button><input id="seek" type="range" min="0" max="1000" value="0" aria-label="Position in the video"><span id="time">0:00</span></div>
+  <div id="done" hidden><button class="white" id="save">Save to Photos</button><button class="line" id="copy">Copy journey list</button><button class="line" id="edit">Back to editing</button></div>
+  <p id="msg" role="status" hidden></p>
+</section>
+<style>
+#show{padding-top:calc(14px + env(safe-area-inset-top,0px))}body{-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%}
+#form{padding:22px max(16px,calc((100% - 620px)/2)) 120px}
+#head{display:flex;align-items:end;justify-content:space-between;gap:12px;margin-bottom:4px}#head button{color:var(--soft);text-decoration:underline;text-underline-offset:3px}
+#note{color:var(--soft);margin:0 0 14px}#build{margin:0 0 20px}#build:disabled{opacity:.6}
+ol{list-style:none;margin:0;padding:0}
+.stop{position:relative;display:grid;grid-template-columns:22px minmax(0,1fr) 44px;gap:10px;align-items:start}
+.dot{margin-top:15px;width:20px;height:20px;border-radius:50%;border:5px solid var(--go);background:var(--bg);z-index:1}.via .dot{width:12px;height:12px;margin:19px 0 0 4px;border-width:3px;border-color:var(--soft)}
+.in{position:relative}.in input,#opts input{width:100%;height:50px;border:1.5px solid var(--line);border-radius:12px;background:var(--field);padding:0 14px;font-size:17px;font-weight:500}
+.bad input{border-color:var(--go)}.in small{display:block;color:var(--soft);font-size:14px;padding:3px 2px 0 15px}.in small.err{color:light-dark(#b32a10,#ff9c86)}
+.sug{position:absolute;z-index:9;left:0;right:0;top:54px;background:var(--bg);border:1.5px solid var(--line);border-radius:12px;box-shadow:0 14px 34px #0003;overflow:hidden;padding:0;margin:0}
+.sug li{padding:10px 14px;cursor:pointer;min-height:44px}.sug li[aria-selected=true],.sug li:hover{background:var(--field)}.sug span{color:var(--soft)}
+.more svg{width:22px;display:block;margin:auto}.more{color:var(--soft);margin-top:3px}
+.tools{grid-column:2/4;display:flex;flex-wrap:wrap;gap:8px;padding:8px 0 2px}.tools button{border:1.5px solid var(--line);padding:0 14px;font-weight:500}.tools button:disabled{opacity:.4}
+.go{display:grid;grid-template-columns:22px minmax(0,1fr);gap:10px}.go::before{content:"";width:4px;margin:-26px auto -14px;background:var(--go);justify-self:center;align-self:stretch}.go.thin::before{background:var(--line)}
+.go>div{padding:12px 0 16px}.ride{display:flex;gap:2px}.ride label{position:relative;display:grid;place-items:center;flex:0 1 44px;height:44px;border-radius:10px;cursor:pointer;color:var(--soft)}
+.ride input{position:absolute;inset:0;opacity:0;margin:0;width:100%;height:100%;cursor:pointer}.ride svg{width:27px;height:27px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.ride label:has(:checked){background:var(--ink);color:var(--bg)}.ride label:has(:focus-visible){outline:3px solid var(--ring);outline-offset:2px}
+.go p{margin:3px 0 0;font-weight:500}.go p small{display:block;font-weight:400;font-size:14px;color:var(--soft)}
+li:has(>.go) .pics{border-left:4px solid var(--go);margin-left:9px;padding-left:19px}.pics{display:flex;gap:8px;padding:8px 0 2px;margin-left:12px;padding-left:20px;min-height:56px;align-items:center}.pics button{position:relative;width:56px;height:56px;padding:0;border-radius:10px;flex:none}.pics img{width:56px;height:56px;border-radius:10px;display:block}
+.pics b{position:absolute;right:-6px;top:-6px;width:22px;height:22px;border-radius:50%;background:var(--ink);color:var(--bg);font:600 16px/21px Barlow,sans-serif}.pics .addp{width:auto;min-width:56px;height:44px;padding:0 14px;border:1.5px dashed var(--soft);color:var(--soft);font-weight:500}.pics img~b{pointer-events:none}
+#add{margin:14px 0 30px 32px}
+#shots{border-top:1.5px solid var(--line);padding:24px 0 26px}#shots p{margin:6px 0 14px;color:var(--soft)}#shots .line:disabled{opacity:.6}
+#tray{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:10px}#tray li{display:grid;grid-template-columns:56px minmax(0,1fr) 44px;gap:12px;align-items:center}#tray img{width:56px;height:56px;border-radius:10px;display:block}#tray button{font-size:24px;color:var(--soft)}
+#tray select{display:block;width:100%;height:44px;margin-top:6px;border:1.5px solid var(--line);border-radius:10px;background:var(--field);padding:0 10px;font-size:16px}
+#opts{display:grid;gap:18px;border-top:1.5px solid var(--line);padding-top:24px}#opts label.f{display:grid;gap:6px;font-weight:500}
+fieldset{border:0;padding:0;margin:0}legend{padding:0;font-weight:500;margin-bottom:6px}.seg{display:flex;gap:8px;flex-wrap:wrap}.seg label{position:relative;min-height:44px;display:grid;place-items:center;padding:0 16px;border:1.5px solid var(--line);border-radius:10px;cursor:pointer}
+.seg input{position:absolute;inset:0;opacity:0;margin:0;width:100%;height:100%;cursor:pointer}.seg label:has(:checked){background:var(--ink);color:var(--bg);border-color:var(--ink)}.seg label:has(:focus-visible),.sw label:has(:focus-visible){outline:3px solid var(--ring);outline-offset:2px}
+.sw label{width:44px;padding:0;background:var(--c);border:3px solid var(--bg);box-shadow:0 0 0 1.5px var(--line)}.sw label:has(:checked){background:var(--c);border-color:var(--bg);box-shadow:0 0 0 3px var(--ink)}
+.foot{color:var(--soft);font-size:14px;margin:28px 0 0}
+#make{position:fixed;z-index:8;left:0;right:0;bottom:0;background:var(--bg);border-top:1.5px solid var(--line);padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px));display:flex;gap:14px;align-items:center;justify-content:space-between}
+#make span{font-weight:500;line-height:1.2}#make small{display:block;color:var(--soft);font-weight:400}#export{height:50px;white-space:nowrap}#export:disabled{opacity:.45}
+#toast{position:fixed;z-index:10;left:50%;translate:-50% 0;bottom:96px;background:var(--ink);color:var(--bg);border-radius:12px;padding:4px 6px 4px 18px;display:flex;gap:10px;align-items:center;min-height:52px;width:max-content;max-width:calc(100vw - 32px)}#toast button{font-weight:600;text-decoration:underline;padding:0 12px}
+@media(min-width:860px){#make{right:42%;padding-inline:max(16px,calc((58vw - 620px)/2))}}
+</style>
+<section id="form" aria-label="Your trip">
+  <div id="head"><h2>Your trip</h2><button id="clear">Start a new trip</button></div>
+  <p id="note"></p>
+  <button class="line" id="build">Build trip from photos</button><input id="buildfiles" type="file" accept="image/*" multiple hidden>
+  <ol id="list"></ol><input id="files" type="file" accept="image/*" multiple hidden>
+  <button class="line" id="add">Add a place</button>
+  <div id="shots"><h2>Photos from the road</h2><p>Add pictures from anywhere on the trip. If a photo has its location saved, it pops up when you reach that spot.</p><button class="line" id="trip-add">Add trip photos</button><input id="tripfiles" type="file" accept="image/*" multiple hidden><ul id="tray"></ul></div>
+  <div id="opts">
+    <label class="f">Title on the video<input id="title" maxlength="60" autocomplete="off"></label>
+    <fieldset><legend>Pace</legend><div class="seg" data-k="pace"><label><input type="radio" name="pace" value="quick" id="p1">Quick</label><label><input type="radio" name="pace" value="normal" id="p2">Normal</label><label><input type="radio" name="pace" value="slow" id="p3">Relaxed</label></div></fieldset>
+    <fieldset><legend>Distances</legend><div class="seg" data-k="unit"><label><input type="radio" name="unit" value="km" id="u1">Kilometres</label><label><input type="radio" name="unit" value="mi" id="u2">Miles</label></div></fieldset>
+    <fieldset><legend>Route colour</legend><div class="seg sw" data-k="color" id="sw"></div></fieldset>
+  </div>
+  <p class="foot">Distances follow the drawn line, so they are estimates. The satellite map suits journeys between towns, not streets inside one city. Photos and their locations stay in this browser and are not uploaded. Map: NASA Earth Observatory. Roads and railways: Natural Earth. Places: GeoNames.</p>
+</section>
+</main>
+<div id="make"><span id="sum"></span><button class="solid" id="export" disabled>Make video</button></div>
+<div id="toast" role="status" hidden><span></span><button>Undo</button></div>
+
+<script src="native.js"></script>
+<script src="lib/three.min.js"></script>
+<script src="lib/mp4-muxer.js"></script>
+<script src="vehicles.js"></script><script src="engine.js"></script><script src="app.js"></script>
+</body></html>

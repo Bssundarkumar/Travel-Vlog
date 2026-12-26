@@ -1,0 +1,270 @@
+{
+const $ = i => document.getElementById(i), esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const RIDES = {
+  plane: ['Plane', 'M12 3c1 0 1.5 1 1.5 2.500V9l7.500 4.500v2l-7.500-2.300V18l2.500 1.800V21L12 20l-4 1v-1.200L10.500 18v-4.800L3 15.500v-2L10.500 9V5.500C10.500 4 11 3 12 3z'],
+  car: ['Car', 'M4 16.500v-4l2-5.500h12l2 5.500v4zM4 12.500h16M6 16.500V19M18 16.500V19M7.200 14.500h.1M16.700 14.500h.1'],
+  bus: ['Bus', 'M5 4h14v14H5zM5 12.500h14M12 4v8.500M7.500 18v2M16.500 18v2M8 15.300h.1M16 15.300h.1'],
+  train: ['Train', 'M7 3.500h10a2 2 0 0 1 2 2V15a2.500 2.500 0 0 1-2.500 2.500h-9A2.500 2.500 0 0 1 5 15V5.500a2 2 0 0 1 2-2zM5 11h14M8.500 14.300h.1M15.500 14.300h.1M8.500 17.500 6.500 21M15.500 17.500l2 3.500'],
+  bike: ['Motorbike', 'M5.500 13.500a3.300 3.300 0 1 0 .1 0M18.500 13.500a3.300 3.300 0 1 0 .1 0M5.500 16.800h5.500l3.500-6H8.500L5.500 16.800M14 6.500h2.500l2 10.300'],
+  ship: ['Ship', 'M3.500 14 12 11l8.500 3-2.300 5.500H5.800zM6.500 12.800V8h11v4.800M10 8V4.500h4V8M3 21.500c1.500-1 3-1 4.500 0s3 1 4.500 0 3-1 4.500 0 3 1 4.500 0'],
+  walk: ['Walk', 'M13 3.200a1.500 1.500 0 1 0 .1 0M12.500 8 10 13.500l3 2.500.5 5M10.500 14.500 8 21M12.500 8l1.500 3 3 1M12.500 8 9 9.500 8 12.500']
+};
+const COLORS = [['#ff4b2e', 'Coral'], ['#ffc21a', 'Yellow'], ['#19b8e6', 'Sky blue'], ['#e0338a', 'Pink'], ['#7bd12e', 'Lime']];
+$('sw').innerHTML = COLORS.map(([c, n], i) => `<label style="--c:${c}" title="${n}"><input type="radio" name="color" value="${c}" id="c${i}" aria-label="${n}"></label>`).join('');
+
+/* ---------- worker ---------- */
+const worker = new Worker('worker.js'), asks = new Map(); let seq = 0;
+worker.onerror = () => { for (const [, n] of asks.values()) n(Error('worker')); asks.clear(); };
+worker.onmessage = ({ data: m }) => { const [y, n] = asks.get(m.id) || []; asks.delete(m.id); m.err ? n?.(Error(m.err)) : y?.(m.ok); };
+const ask = d => new Promise((y, n) => { asks.set(++seq, [y, n]); worker.postMessage({ id: seq, ...d }); });
+
+/* ---------- trip ---------- */
+const S = (name, area, cc, country, lat, lng) => ({ name, area, cc, country, lat, lng });
+const sample = () => ({ title: 'Two weeks around the Med', unit: 'km', pace: 'normal', color: '#ff4b2e', sample: true, shots: [], modes: ['train', 'car', 'ship', 'plane'], stops: [S('Lisbon', '', 'PT', 'Portugal', 38.717, -9.133), S('Madrid', '', 'ES', 'Spain', 40.417, -3.703), S('Barcelona', 'Catalonia', 'ES', 'Spain', 41.389, 2.159), S('Rome', 'Lazio', 'IT', 'Italy', 41.892, 12.511), S('Athens', '', 'GR', 'Greece', 37.984, 23.728)] });
+const KEY = 'travel-map-video:trip'; let trip, open = -1, routes = [], tl = null, now = 0, playing = false, locked = false, version = 0;
+const num = (x, m) => Number.isFinite(x) && Math.abs(x) <= m, str = (x, n = 80) => typeof x === 'string' ? x.slice(0, n) : '';
+const clean = t => ({ title: str(t.title, 60), unit: t.unit === 'mi' ? 'mi' : 'km', pace: ['quick', 'slow'].includes(t.pace) ? t.pace : 'normal', color: COLORS.some(c => c[0] === t.color) ? t.color : COLORS[0][0], sample: !!t.sample, built: !!t.built, shots: (Array.isArray(t.shots) ? t.shots : []).filter(s => typeof s?.id === 'string').slice(0, 30).map(s => ({ id: s.id, ...(num(s.at, 1e14) ? { at: s.at } : {}), ...(num(s.lat, 84) && num(s.lng, 180) ? { lat: s.lat, lng: s.lng } : {}) })),
+  modes: t.modes.map(m => RIDES[m] ? m : 'car'), stops: t.stops.map(s => ({ name: str(s?.name), area: str(s?.area), cc: str(s?.cc, 3), country: str(s?.country), ...(num(s?.lat, 85) && num(s?.lng, 180) ? { lat: s.lat, lng: s.lng } : {}), via: !!s?.via, photos: Array.isArray(s?.photos) ? s.photos.filter(x => typeof x === 'string').slice(0, 5) : [] })) });
+const valid = t => t && Array.isArray(t.stops) && t.stops.length > 1 && Array.isArray(t.modes) && t.modes.length === t.stops.length - 1;
+const hot = window.claude?.hot;
+function boot(d) { let t = d?.trip; if (!valid(t)) try { t = JSON.parse(localStorage.getItem(KEY)); } catch {} trip = valid(t) ? clean(t) : sample(); fields(); list(); changed(true); loadPhotos(); }
+hot?.snapshot?.(() => ({ trip }));
+const store = () => { try { localStorage.setItem(KEY, JSON.stringify(trip)); } catch {} };
+const placed = s => Number.isFinite(s.lat) && Number.isFinite(s.lng), isVia = i => i > 0 && i < trip.stops.length - 1 && trip.stops[i].via;
+const where = s => [...new Set([s.area, s.country])].filter(x => x && !(x === s.name || (x === s.area && x.includes(s.name)))).join(', ');
+const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+function fields() { $('title').value = trip.title; for (const k of ['pace', 'unit', 'color']) { const e = document.querySelector(`input[name=${k}][value="${trip[k]}"]`); if (e) e.checked = true; } }
+function list() {
+  $('note').textContent = trip.sample ? 'This is a sample trip. Change any place, or start a new trip.' : trip.built ? 'Built from your photos. Check the places, and pick the vehicle you used: those are guesses.' : 'Type a town, or paste a Google Maps link or coordinates.';
+  const n = trip.stops.length;
+  $('list').innerHTML = trip.stops.map((s, i) => { const v = isVia(i), last = i === n - 1;
+    return `<li><div class="stop${v ? ' via' : ''}" data-i="${i}"><span class="dot"></span><div class="in"><input id="s${i}" value="${esc(s.name)}" placeholder="${i ? 'Next place' : 'Where does it start?'}" aria-label="Place ${i + 1}" autocomplete="off" autocapitalize="words" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="g${i}">
+<small></small></div><button class="more" id="m${i}" aria-label="Options for ${esc(s.name) || 'this place'}" aria-expanded="${open === i}"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
+${open === i ? `<div class="tools"><button data-a="rename" ${placed(s) ? '' : 'disabled'}>Rename on video</button>${i && !last ? `<button data-a="via">${s.via ? 'Stop here' : 'Only pass through'}</button>` : ''}<button data-a="up" ${i ? '' : 'disabled'}>Move up</button><button data-a="down" ${last ? 'disabled' : ''}>Move down</button><button data-a="insert">Add a place after</button><button data-a="del" ${n < 3 ? 'disabled' : ''}>Remove</button></div>` : ''}</div>
+${placed(s) && !v ? `<div class="pics" data-i="${i}">${(s.photos || []).filter(k => pics.has(k)).map((k, n) => `<button data-k="${esc(k)}" aria-label="Remove photo ${n + 1} of ${esc(s.name)}"><img src="${pics.get(k).url}" alt=""><b aria-hidden="true">×</b></button>`).join('')}${(s.photos || []).length < MAX ? `<button class="addp" id="f${i}" aria-label="Add photos of ${esc(s.name)}">${s.photos?.length ? '+' : 'Add photos'}</button>` : ''}</div>` : ''}${last ? '' : `<div class="go${v ? ' thin' : ''}" data-i="${i}"><div>${v ? '' : `<div class="ride" role="radiogroup" aria-label="How you travelled from ${esc(s.name) || 'this place'}">${Object.entries(RIDES).map(([k, [t, d]]) => `<label title="${t}"><input type="radio" name="r${i}" id="r${i}${k}" value="${k}" aria-label="${t}" ${trip.modes[i] === k ? 'checked' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg></label>`).join('')}</div>`}<p class="km"></p></div></div>`}</li>`; }).join('');
+  hints();
+}
+function hints() {
+  trip.stops.forEach((s, i) => { const b = document.querySelector(`.stop[data-i="${i}"] .in`); if (!b) return; const e = b.querySelector('small'), miss = !placed(s) && s.name; b.classList.toggle('bad', !!miss); e.classList.toggle('err', !!miss);
+    e.textContent = miss ? s.err || 'Pick a match from the list, or paste a Google Maps link.' : placed(s) ? (isVia(i) ? 'Passing through. ' : '') + where(s) : ''; });
+  document.querySelectorAll('.go').forEach(g => { const i = +g.dataset.i, r = routes[i], p = g.querySelector('.km'); p.textContent = r ? Engine.dist({ unit: trip.unit }, r.km) : ''; if (r?.note) { const s = document.createElement('small'); s.textContent = r.note + ' Add a place on the way and set it to "Only pass through" to shape it.'; p.append(s); } });
+}
+
+/* ---------- photos: kept in this browser only ---------- */
+const pics = new Map(); let photoFor = -1;
+const db = new Promise(y => { try { const q = indexedDB.open('travel-map-video', 1); q.onupgradeneeded = () => q.result.createObjectStore('photos'); q.onsuccess = () => y(q.result); q.onerror = q.onblocked = () => y(null); } catch { y(null); } });
+const idb = (mode, f) => db.then(d => d && new Promise(y => { try { const q = f(d.transaction('photos', mode).objectStore('photos')); q.onsuccess = () => y(q.result); q.onerror = () => y(null); } catch { y(null); } }));
+async function picture(blob) { const u = URL.createObjectURL(blob), im = new Image(); im.src = u; try { await im.decode(); } finally { URL.revokeObjectURL(u); } const k = Math.min(1, 1200 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.naturalWidth * k)); c.height = Math.max(1, Math.round(im.naturalHeight * k)); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); return c; }
+const inUse = []; // decoded photos, oldest first
+function hold(id, blob, c) {
+  const k = 112 / Math.min(c.width, c.height), t = document.createElement('canvas'); t.width = t.height = 112; t.getContext('2d').drawImage(c, (112 - c.width * k) / 2, (112 - c.height * k) / 2, c.width * k, c.height * k);
+  const p = { url: t.toDataURL('image/jpeg', .8), im: null, wait: null, get: () => p.im, load: () => p.im ? Promise.resolve() : p.wait ||= picture(blob).then(c => { p.im = c; inUse.push(p); while (inUse.length > 6) { const o = inUse.shift(); o.im.width = o.im.height = 0; o.im = null; } paint(); }).catch(() => {}).finally(() => p.wait = null) };
+  p.thumb = t; c.width = 0; pics.set(id, p);
+}
+async function loadPhotos() { const ids = new Set([...trip.stops.flatMap(s => s.photos || []), ...trip.shots.map(s => s.id)]); if (ids.size) { await Promise.all([...ids].filter(i => !pics.has(i)).map(async id => { const b = await idb('readonly', o => o.get(id)); if (b) try { hold(id, b, await picture(b)); } catch {} })); trip.stops.forEach(s => { if (s.photos) s.photos = s.photos.filter(i => pics.has(i)); }); trip.shots = trip.shots.filter(s => pics.has(s.id)); list(); changed(); }
+  const keys = await idb('readonly', o => o.getAllKeys()); for (const k of keys || []) if (!ids.has(k) && !pics.has(k)) idb('readwrite', o => o.delete(k)); }
+$('files').onchange = async e => { const fs = [...e.target.files], s = trip.stops[photoFor]; e.target.value = ''; if (!s || !fs.length) return; const room = MAX - (s.photos?.length || 0); let bad = 0;
+  for (const f of fs.slice(0, room)) try { const c = await picture(f), id = crypto.randomUUID?.() || Date.now() + '-' + Math.random(), b = await new Promise(y => c.toBlob(y, 'image/jpeg', .9)); if (!b) throw Error('encode'); hold(id, b, c); idb('readwrite', o => o.put(b, id)); s.photos = [...(s.photos || []), id]; trip.sample = false; } catch { bad++; }
+  list(); changed().then(() => { const i = trip.stops.indexOf(s), n = tl?.stops.findIndex(q => q.name === s.name && q.lat === s.lat && q.pics.length), p = n >= 0 && tl.ph.find(p => p.type === 'stop' && p.i === n); if (p) { pause(); now = Math.min(p.b - .9, p.a + 1.4); play.used = 1; paint(); } });
+  note(bad ? 'That picture couldn\'t be opened. Try a JPEG or PNG.' : fs.length > room ? 'Each place holds up to 5 photos.' : ''); };
+
+/* ---------- trip photos: placed by the location saved inside each picture ---------- */
+const MAX = 5, KM = (a, b, c, d) => { const r = Math.PI / 180, s = Math.sin((d - b) * r / 2), t = Math.sin((c - a) * r / 2); return 12742 * Math.asin(Math.min(1, Math.sqrt(s * s + Math.cos(b * r) * Math.cos(d * r) * t * t))); };
+async function gps(file) { // place and time from the EXIF block of a JPEG or HEIC; null if neither was saved
+  let seen = null;
+  for (const part of [file.slice(0, 262144), file.size > 262144 && !/jpe?g/i.test(file.type) ? file : null]) { if (!part) continue; const b = new Uint8Array(await part.arrayBuffer());
+    for (let i = 0; i < b.length - 20; i++) if (b[i] === 69 && b[i + 1] === 120 && b[i + 2] === 105 && b[i + 3] === 102 && !b[i + 4] && !b[i + 5]) { try { const r = tiff(new DataView(b.buffer, i + 6)); if (r) { if ('lat' in r) return r; seen ||= r; } } catch {} } }
+  return seen;
+}
+function tiff(v) {
+  const le = v.getUint16(0) === 0x4949; if (!le && v.getUint16(0) !== 0x4d4d) return null; const u2 = o => v.getUint16(o, le), u4 = o => v.getUint32(o, le);
+  const dir = o => Object.fromEntries(Array.from({ length: u2(o) }, (_, i) => [u2(o + 2 + i * 12), o + 2 + i * 12])), top = dir(u4(4)), out = {};
+  const text = t => { const n = u4(t + 4), o = n > 4 ? u4(t + 8) : t + 8; let s = ''; for (let i = 0; i < n; i++) s += String.fromCharCode(v.getUint8(o + i)); return s; };
+  try { const x = top[0x8769] ? dir(u4(top[0x8769] + 8)) : {}, t = x[0x9003] || x[0x9004] || top[0x132], m = t && text(t).match(/(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)/), z = (x[0x9011] || x[0x9010]) && text(x[0x9011] || x[0x9010]).match(/([+-])(\d\d):(\d\d)/);
+    if (m && +m[1] > 1980) out.at = Date.UTC(m[1], m[2] - 1, m[3], m[4], m[5], m[6]) - (z ? (z[1] === '-' ? -1 : 1) * (z[2] * 60 + +z[3]) * 6e4 : 0); } catch {}
+  try { const g = dir(u4(top[0x8825] + 8)), deg = (t, ref) => { const o = u4(t + 8), x = [0, 1, 2].map(i => { const n = u4(o + i * 8), d = u4(o + i * 8 + 4); return d ? n / d : i ? 0 : NaN; }), s = String.fromCharCode(v.getUint8(ref + 8)); return (x[0] + x[1] / 60 + x[2] / 3600) * (s === 'S' || s === 'W' ? -1 : 1); };
+    const lat = deg(g[2], g[1]), lng = deg(g[4], g[3]); if (Math.abs(lat) <= 84 && Math.abs(lng) <= 180 && (lat || lng)) Object.assign(out, { lat, lng }); } catch {}
+  return 'lat' in out || out.at ? out : null;
+}
+// Every spot a photo could belong to, with a cost: in town, along a journey, or a day trip from a stop.
+function options(s, stops, legs) {
+  const o = [], cos = Math.cos(s.lat * Math.PI / 180); let far = 1e9;
+  stops.forEach((q, i) => { const d = KM(s.lng, s.lat, q.lng, q.lat); far = Math.min(far, d); if (d <= 150) o.push({ stop: i, n: 2 * i, c: (d <= 12 ? 0 : 8) + d / 10 }); });
+  legs.forEach((l, i) => { const p = l.path; let run = 0, dl = 1e9, into = 0; for (let j = 2; j < p.length; j += 2) { const X = s.lng + Math.round((p[j] - s.lng) / 360) * 360, ax = (p[j - 2] - X) * cos, ay = p[j - 1] - s.lat, ux = (p[j] - p[j - 2]) * cos, uy = p[j + 1] - p[j - 1], L = ux * ux + uy * uy, k = L ? Math.max(0, Math.min(1, -(ax * ux + ay * uy) / L)) : 0, d = Math.hypot(ax + k * ux, ay + k * uy) * 111.2, len = KM(p[j - 2], p[j - 1], p[j], p[j + 1]); if (d < dl) { dl = d; into = run + k * len; } run += len; }
+    far = Math.min(far, dl); if (dl <= 75) { if (into > 15 && into < run - 15) o.push({ leg: i, into, n: 2 * i + 1, c: 2 + dl / 10 }); else o.push({ stop: into <= 15 ? i : i + 1, n: 2 * (into <= 15 ? i : i + 1), c: 7 + dl / 10 }); } });
+  return o.length ? o : [{ why: `Taken ${Math.round(far).toLocaleString('en-US')} km from your route` }];
+}
+// Photos with a time are placed together, so their order follows the trip: a road driven both ways gets the right pass.
+function placeShots(shots, stops, legs) {
+  const res = shots.map(s => placed(s) ? options(s, stops, legs) : [{ why: 'No location saved in this photo' }]), best = res.map(o => o.reduce((a, b) => (b.c ?? 0) < (a.c ?? 0) - .15 ? b : a));
+  const T = shots.map((s, i) => i).filter(i => shots[i].at && !res[i][0].why).sort((a, b) => shots[a].at - shots[b].at); let prev = null; const back = [];
+  T.forEach((i, k) => { const cur = res[i].map(o => { let m = 0, f = -1; if (prev) { m = 1e9; prev.forEach((q, j) => { const v = q.v + (o.n < q.o.n ? 5 : 0) + (o.leg !== undefined && o.leg === q.o.leg && o.into < q.o.into - 20 ? 5 : 0); if (v < m - 1e-9) { m = v; f = j; } }); } return { o, v: m + o.c, f }; }); back.push(cur); prev = cur; });
+  if (T.length) { let j = 0; back.at(-1).forEach((q, i) => { if (q.v < back.at(-1)[j].v - 1e-9) j = i; }); for (let k = T.length - 1; k >= 0; k--) { best[T[k]] = back[k][j].o; j = back[k][j].f; } }
+  return best;
+}
+/* ---------- a whole trip from a pile of photos ---------- */
+const reads = async (files, tick) => { const out = []; let n = 0; for (let i = 0; i < files.length; i += 6) { out.push(...await Promise.all(files.slice(i, i + 6).map(async f => ({ f, ...await gps(f).catch(() => null) })))); tick(n = Math.min(files.length, i + 6)); } return out; };
+async function plan(ph) { // ph: photos with place and time, oldest first
+  let C = []; const add = p => { const c = C.at(-1); if (c && KM(c.lng, c.lat, p.lng, p.lat) < 25) { c.p.push(p); const n = c.p.length; c.lat += (p.lat - c.lat) / n; c.lng += (p.lng - c.lng) / n; } else C.push({ lat: p.lat, lng: p.lng, p: [p] }); }; ph.forEach(add);
+  const D = (a, b) => KM(a.lng, a.lat, b.lng, b.lat);
+  for (let i = 1; i < C.length - 1; i++) if (D(C[i - 1], C[i + 1]) < 25 && D(C[i], C[i - 1]) < 80) { C[i - 1].p.push(...C[i + 1].p); C.splice(i, 2); i = Math.max(0, i - 2); } // out and back the same way: a day trip
+  for (let i = C.length - 2; i > 0; i--) if (C[i].p.length < 3 && D(C[i - 1], C[i]) + D(C[i], C[i + 1]) < 1.12 * D(C[i - 1], C[i + 1]) && C[i].p.at(-1).at - C[i].p[0].at < 36e5 * 3) C.splice(i, 1); // a pause on the way
+  while (C.length > 12) { let k = 1; for (let i = 1; i < C.length - 1; i++) if (C[i].p.length < C[k].p.length) k = i; C.splice(k, 1); }
+  const S = []; for (const c of C) { const t = await ask({ spot: { lat: c.lat, lng: c.lng } }) || { name: 'My place', area: '', cc: '', country: '', lat: c.lat, lng: c.lng }, last = S.at(-1); if (last && last.s.name === t.name && last.s.cc === t.cc) last.c.p.push(...c.p); else S.push({ s: t, c }); }
+  if (S.length < 2) return null;
+  // vehicles are guesses; a huge road detour means water in between
+  const modes = []; for (let i = 1; i < S.length; i++) { const a = S[i - 1], b = S[i], d = D(a.s, b.s), h = Math.max(.2, (b.c.p[0].at - a.c.p.at(-1).at) / 36e5); let m = d > 700 || d > 120 && d / h > 140 ? 'plane' : 'car'; if (m === 'car') { const r = await routed(a.s, b.s, 'car'); if (r.note || r.km > d * 1.9 + 20) m = d > 300 ? 'plane' : (await routed(a.s, b.s, 'ship')).note ? 'car' : 'ship'; } modes.push(m); }
+  const d0 = new Date(ph[0].at), land = [...new Set(S.map(x => x.s.country).filter(Boolean))], when = d0.toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  return { stops: S.map(x => ({ ...x.s, via: false, photos: [] })), modes, title: (land.length && land.length < 3 ? land.join(' and ') + ', ' : '') + when };
+}
+const spread = (a, n) => a.length <= n ? a : Array.from({ length: n }, (_, i) => a[Math.round(i * (a.length - 1) / (n - 1))]);
+$('build').onclick = () => $('buildfiles').click();
+$('buildfiles').onchange = async e => {
+  const fs = [...e.target.files].slice(0, 400), btn = $('build'), label = btn.textContent; e.target.value = ''; if (!fs.length) return; btn.disabled = true; const old = structuredClone(trip);
+  try {
+    const all = await reads(fs, n => btn.textContent = `Reading ${n} of ${fs.length}`), ph = all.filter(p => placed(p) && p.at).sort((a, b) => a.at - b.at);
+    if (ph.length < 2) return say(all.some(placed) ? 'These photos have no time saved, so the order of the trip can\'t be worked out.' : 'These photos have no location saved. In your photo picker, look for Options and turn on Location, or pick the originals from your camera.');
+    btn.textContent = 'Working out your trip'; const t = await plan(ph); if (!t) return say('These photos are all from one area, so there is no journey to draw. Pick photos from at least two places.');
+    const legs = await Promise.all(t.modes.map(async (m, i) => ({ ...await routed(t.stops[i], t.stops[i + 1], m) }))), at = placeShots(ph, t.stops, legs), groups = new Map(); ph.forEach((p, i) => { const o = at[i]; if (o.why) return; const k = o.stop !== undefined ? 's' + o.stop : 'l' + o.leg; groups.set(k, [...(groups.get(k) || []), p]); });
+    let use = [...groups].flatMap(([k, g]) => spread(g, k[0] === 's' ? 3 : 4)); if (use.length > 30) use = spread(use, 30); use.sort((a, b) => a.at - b.at); const shots = []; let bad = 0, n = 0;
+    for (const p of use) { btn.textContent = `Adding ${++n} of ${use.length}`; try { const c = await picture(p.f), id = crypto.randomUUID?.() || Date.now() + '-' + Math.random(), b = await new Promise(y => c.toBlob(y, 'image/jpeg', .9)); if (!b) throw 0; hold(id, b, c); idb('readwrite', o => o.put(b, id)); shots.push({ id, lat: p.lat, lng: p.lng, at: p.at }); } catch { bad++; } }
+    trip = { ...trip, sample: false, built: true, title: t.title.slice(0, 60), stops: t.stops, modes: t.modes, shots }; open = -1; now = .5; say(''); fields(); list(); await changed(); toast(`Trip built with ${shots.length} of ${fs.length} photos`, old); if (bad && !shots.length) say('The trip is ready, but the pictures couldn\'t be opened here. Try JPEG photos.');
+  } catch (err) { console.error(err); say('The trip couldn\'t be built. Check your connection and try again.'); } finally { btn.disabled = false; btn.textContent = label; }
+};
+let spots = [];
+function tray() {
+  const todo = i => !!(tl && spots[i] && (spots[i].why || spots[i].full)); // the ones that need a decision come first
+  $('tray').innerHTML = trip.shots.map((s, i) => [s, i]).sort((a, b) => todo(b[1]) - todo(a[1])).map(([s, i]) => { const p = pics.get(s.id), o = spots[i]; if (!p) return ''; const txt = !tl ? 'Waiting for your route' : !o ? '' : o.why || (o.full ? `${tl.stops[o.stop].name} already has ${MAX} photos` : o.leg !== undefined ? `${tl.stops[o.leg].name} to ${tl.stops[o.leg + 1].name}, ${Engine.dist(tl, o.into)} in` : `At ${tl.stops[o.stop].name}`), ask = tl && o && (o.why || o.full);
+    return `<li data-i="${i}"><img src="${p.url}" alt=""><span>${esc(txt)}${ask ? `<select id="put${i}" aria-label="Choose a place for this photo"><option value="">Choose a place</option>${trip.stops.map((q, k) => placed(q) && !isVia(k) ? `<option value="${k}">${esc(q.name)}</option>` : '').join('')}</select>` : ''}</span><button aria-label="Remove this photo">×</button></li>`; }).join(''); }
+$('trip-add').onclick = () => $('tripfiles').click();
+$('tripfiles').onchange = async e => { const all = [...e.target.files], fs = all.slice(0, Math.max(0, 30 - trip.shots.length)); e.target.value = ''; if (!all.length) return; let bad = 0, n = 0; const btn = $('trip-add'), fresh = [];
+  btn.disabled = true; for (const f of fs) { btn.textContent = `Reading ${++n} of ${fs.length}`; try { const [at, c] = await Promise.all([gps(f).catch(() => null), picture(f)]), id = crypto.randomUUID?.() || Date.now() + '-' + Math.random(), b = await new Promise(y => c.toBlob(y, 'image/jpeg', .9)); if (!b) throw Error('encode'); hold(id, b, c); idb('readwrite', o => o.put(b, id)); fresh.push({ id, ...at }); } catch { bad++; } }
+  btn.disabled = false; btn.textContent = 'Add trip photos'; if (fresh.length) { trip.shots.push(...fresh); trip.sample = false; list(); }
+  await changed(); const no = fresh.filter(s => !placed(s)).length; note(bad ? `${bad} ${bad === 1 ? 'picture' : 'pictures'} couldn't be opened` : all.length > fs.length ? 'A trip holds up to 30 of these photos' : spots.some(o => o.why || o.full) ? 'Some photos need a place. See the list.' : `${fresh.length} ${fresh.length === 1 ? 'photo' : 'photos'} added`);
+  const ids = new Set(fresh.map(s => s.id)), hit = tl?.legs.flatMap(l => l.shots).find(s => ids.has(s.id)); if (hit) { pause(); now = hit.T + tl.SH * .5; play.used = 1; paint(); } };
+$('tray').addEventListener('change', e => { const i = +e.target.closest('li').dataset.i, s = trip.stops[+e.target.value]; if (e.target.value === '') return; if ((s.photos?.length || 0) >= MAX) return note(`${s.name} already has ${MAX} photos`); s.photos = [...(s.photos || []), trip.shots[i].id]; trip.shots.splice(i, 1); list(); changed(); });
+$('tray').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const old = structuredClone(trip); trip.shots.splice(+b.closest('li').dataset.i, 1); toast('Photo removed', old); changed(); });
+
+/* ---------- places ---------- */
+function parse(t) {
+  t = t.trim(); let u = t; try { u = decodeURIComponent(t); } catch {}
+  if (/^(https?:\/\/)?(maps\.app\.goo\.gl|goo\.gl)/i.test(t)) return { err: 'Short links can\'t be opened here. Open it in Google Maps and paste the long link, or type the place name.' };
+  const m = u.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) || u.match(/[?&](?:q|query|ll|destination)=(-?\d+\.?\d*),\s*(-?\d+\.?\d*)/) || u.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/) || u.match(/^(-?\d+\.\d+)[,\s]+(-?\d+\.\d+)$/);
+  if (m) { const lat = +m[1], lng = +m[2]; if (Math.abs(lat) > 84 || Math.abs(lng) > 180) return { err: 'Those coordinates are off the map.' }; const n = u.match(/\/place\/([^/@]+)/); return { name: n ? n[1].replace(/\+/g, ' ').split(',')[0] : 'My place', area: '', cc: '', country: '', lat, lng, pin: true }; }
+  return /^https?:/i.test(t) ? { err: 'No position found in this link. Type the place name instead.' } : null;
+}
+let sug = null, timer, qn = 0;
+const closeSug = () => { sug?.el.remove(); if (sug) { sug.inp.setAttribute('aria-expanded', 'false'); sug.inp.removeAttribute('aria-activedescendant'); } sug = null; };
+const mark = n => { sug.at = (n + sug.r.length) % sug.r.length; [...sug.el.children].forEach((c, i) => c.setAttribute('aria-selected', i === sug.at)); sug.inp.setAttribute('aria-activedescendant', sug.el.children[sug.at].id); };
+async function suggest(inp, i) {
+  const q = inp.value.trim(), n = ++qn; if (q.length < 2) return closeSug();
+  let r; try { r = await ask({ q }); } catch { trip.stops[i].err = 'The place list didn\'t load. Check your connection and type again.'; return hints(); } if (n !== qn || document.activeElement !== inp) return; closeSug(); if (!r.length) { trip.stops[i].err = 'No match. Try a nearby town, or paste a Google Maps link.'; return hints(); }
+  const el = document.createElement('ul'); el.className = 'sug'; el.id = 'g' + i; el.setAttribute('role', 'listbox'); r.forEach((p, k) => { const li = document.createElement('li'); li.id = `g${i}-${k}`; li.setAttribute('role', 'option'); li.append(p.name); const s = document.createElement('span'); s.textContent = '  ' + where(p); li.append(s); li.onpointerdown = e => { e.preventDefault(); choose(i, p); }; el.append(li); });
+  inp.after(el); inp.setAttribute('aria-expanded', 'true'); sug = { el, r, inp, i, at: 0 }; mark(0);
+}
+function choose(i, p) { closeSug(); qn++; trip.stops[i] = { ...p, via: trip.stops[i].via, photos: trip.stops[i].photos }; trip.sample = false; list(); changed(); const next = trip.stops.findIndex((s, k) => k > i && !placed(s)); if (next > 0) $('s' + next).focus(); else $('s' + i)?.blur(); }
+const L = $('list');
+L.addEventListener('input', e => { const b = e.target.closest('.stop'); if (!b) return; const i = +b.dataset.i, s = trip.stops[i], v = e.target.value;
+  if (e.target.dataset.rename) { s.name = v; return changed(); }
+  const p = parse(v); if (p && !p.err) { choose(i, p); if (p.name === 'My place') rename(i); return; }
+  trip.stops[i] = { name: v, via: s.via, photos: s.photos, err: p?.err }; hints(); drop(); clearTimeout(timer); if (!p) timer = setTimeout(() => suggest(e.target, i), 130); });
+L.addEventListener('keydown', e => { if (!sug) { if (e.key === 'Enter' && e.target.dataset.rename) e.target.blur(); return; } const k = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (k) { e.preventDefault(); mark(sug.at + k); } else if (e.key === 'Enter' || e.key === 'Tab') { if (e.key === 'Enter') e.preventDefault(); choose(sug.i, sug.r[sug.at]); } else if (e.key === 'Escape') closeSug(); });
+L.addEventListener('focusin', e => { if (e.target.matches('.in input') && !e.target.dataset.rename) e.target.select(); });
+L.addEventListener('focusout', async e => { if (!e.target.matches('.in input')) return; if (e.target.dataset.rename) { const s = trip.stops[+e.target.closest('.stop').dataset.i]; if (!s.name.trim()) { s.name = e.target.dataset.rename; changed(); } delete e.target.dataset.rename; return list(); }
+  const i = +e.target.closest('.stop').dataset.i, s = trip.stops[i]; clearTimeout(timer); const top = sug?.i === i && sug.r[0]; closeSug();
+  if (!placed(s) && s.name.trim() && !s.err) { const p = top || (await ask({ q: s.name }).catch(() => []))[0]; if (trip.stops[i] === s && p && p.name.toLowerCase().startsWith(s.name.split(',')[0].trim().toLowerCase())) { trip.stops[i] = { ...p, via: s.via, photos: s.photos }; trip.sample = false; const inp = $('s' + i); if (inp) inp.value = p.name; changed(); } } });
+function rename(i) { const e = $('s' + i); e.dataset.rename = trip.stops[i].name; e.focus(); e.select(); }
+L.addEventListener('change', e => { if (e.target.name?.[0] !== 'r') return; trip.modes[+e.target.closest('.go').dataset.i] = e.target.value; trip.sample = false; changed(); });
+L.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const pc = b.closest('.pics'); if (pc) { photoFor = +pc.dataset.i; if (b.dataset.k) { const old = structuredClone(trip), s = trip.stops[photoFor]; s.photos = s.photos.filter(k => k !== b.dataset.k); toast('Photo removed', old); list(); changed(); } else $('files').click(); return; }
+  const i = +b.closest('.stop').dataset.i, a = b.dataset.a, st = trip.stops, m = trip.modes;
+  if (!a) { open = open === i ? -1 : i; list(); $('m' + i).focus(); return; } if (a === 'rename') { open = -1; list(); return rename(i); }
+  const old = structuredClone(trip); trip.sample = false;
+  if (a === 'via') st[i].via = !st[i].via; if (a === 'up') { [st[i - 1], st[i]] = [st[i], st[i - 1]]; open--; } if (a === 'down') { [st[i + 1], st[i]] = [st[i], st[i + 1]]; open++; }
+  if (a === 'insert') { st.splice(i + 1, 0, { name: '' }); m.splice(i, 0, m[Math.min(i, m.length - 1)]); open = -1; } if (a === 'del') { st.splice(i, 1); m.splice(Math.min(i, m.length - 1), 1); open = -1; toast(`${old.stops[i].name || 'Place'} removed`, old); }
+  list(); changed(); if (a === 'insert') $('s' + (i + 1)).focus(); });
+$('add').onclick = () => { trip.stops.push({ name: '' }); trip.modes.push(trip.modes.at(-1) || 'car'); trip.sample = false; open = -1; list(); changed(); $('s' + (trip.stops.length - 1)).focus(); };
+$('clear').onclick = () => { const old = structuredClone(trip); trip = { ...trip, sample: false, built: false, title: '', shots: [], stops: [{ name: '' }, { name: '' }], modes: ['plane'] }; open = -1; now = .5; fields(); list(); changed(); toast('Trip cleared', old); $('s0').focus(); };
+let tt; const note = s => { if (s) { toast(s); $('toast').lastElementChild.hidden = true; } }; function toast(s, old) { $('toast').lastElementChild.hidden = false; const t = $('toast'); t.firstElementChild.textContent = s; t.hidden = false; clearTimeout(tt); tt = setTimeout(() => t.hidden = true, 7000); t.lastElementChild.onclick = () => { trip = old; t.hidden = true; fields(); list(); changed(); }; }
+$('title').oninput = e => { trip.title = e.target.value; changed(); };
+$('opts').addEventListener('change', e => { const k = e.target.name; if (k) { trip[k] = e.target.value; changed(); hints(); } });
+
+/* ---------- routes and timeline ---------- */
+const cache = new Map();
+const routed = (a, b, mode) => { const k = [a.lat, a.lng, b.lat, b.lng, mode].join(); if (!cache.has(k)) cache.set(k, ask({ a, b, mode }).catch(e => { cache.delete(k); throw e; })); return cache.get(k); };
+const drop = () => { tl = null; $('export').disabled = true; $('sum').textContent = 'Add your places'; tray(); };
+async function changed(first) {
+  store(); const v = ++version, st = trip.stops; $('export').disabled = true; if (st.some(s => !placed(s))) { routes = []; drop(); $('sum').textContent = st.filter(placed).length < 2 ? 'Add at least two places' : 'One place still needs a match'; return hints(); }
+  const modes = []; trip.modes.forEach((m, i) => modes[i] = isVia(i) ? modes[i - 1] : m);
+  let r; try { r = await Promise.all(modes.map((m, i) => routed(st[i], st[i + 1], m))); } catch { if (v !== version) return; routes = []; drop(); $('sum').textContent = 'Route not loaded'; hints(); say('The route data didn\'t load. Check your connection.', () => changed()); return; }
+  if (v !== version) return; if (retry) say(''); routes = r; hints();
+  const legs = [], stops = [st[0]]; r.forEach((x, i) => { if (isVia(i)) { const l = legs.at(-1), o = Math.round((l.path.at(-2) - x.path[0]) / 360) * 360; l.path = l.path.concat(x.path.map((c, j) => j % 2 ? c : c + o)); l.km += x.km; } else legs.push({ mode: modes[i], path: x.path, km: x.km }); if (!isVia(i + 1)) stops.push(st[i + 1]); });
+  const seen = stops.map(s => (s.photos || []).length), auto = stops.map(() => []); legs.forEach(l => l.shots = []);
+  const put = placeShots(trip.shots, stops, legs); spots = trip.shots.map((s, i) => { const o = put[i], pic = pics.get(s.id); if (!pic) return o; if (o.leg !== undefined) legs[o.leg].shots.push({ id: s.id, lat: s.lat, lng: s.lng, pic }); else if (o.stop !== undefined) { if (seen[o.stop] >= MAX) return { ...o, full: true }; seen[o.stop]++; auto[o.stop].push(pic); } return o; });
+  tl = Engine.build({ title: trip.title.trim() || 'My trip', unit: trip.unit, pace: trip.pace, color: trip.color, stops: stops.map((s, i) => ({ ...s, sub: where(s), pics: [...(s.photos || []).map(k => pics.get(k)).filter(Boolean), ...auto[i]] })), legs }); tray();
+  if (first) { const p = tl.ph.find(p => p.type === 'leg' && p.i === Math.min(1, legs.length - 1)); now = p.a + (p.b - p.a) * .52; } now = Math.min(now, tl.dur - .01);
+  $('sum').innerHTML = `${esc(Engine.dist(tl, tl.km))}<small>${fmt(tl.dur)} video</small>`; $('export').disabled = false; paint();
+}
+
+/* ---------- preview ---------- */
+const cv = $('cv'), PW = Math.min(720, Math.round(innerWidth < 860 ? 540 : 640) & ~1); Engine.size(cv, PW);
+let asked = false; const paint = () => { if (!asked && !locked) { asked = true; requestAnimationFrame(() => { asked = false; if (tl && !locked && !playing) frame(); }); } };
+function frame() { const miss = Engine.draw(cv, tl, now); $('seek').value = now / tl.dur * 1000; $('time').textContent = `${fmt(now)} / ${fmt(tl.dur)}`; return miss; }
+Engine.onload = paint; document.addEventListener('visibilitychange', () => { if (document.hidden && playing) pause(); }); Engine.ready.then(paint).catch(() => say('The map didn\'t load. Check your connection and reload the page.')); document.fonts?.load('700 40px "Barlow Condensed"').then(() => document.fonts.load('500 40px "Barlow Condensed"')).then(paint);
+let lastT = 0, warmT = -9;
+function run(ts) { if (!playing) return; if (!tl) return pause(); const dt = Math.min(.1, (ts - lastT) / 1000); lastT = ts; if (now - warmT > 1 || now < warmT) { warmT = now; Engine.warm(tl, now, PW); } now += dt; if (now >= tl.dur) { now = tl.dur - .01; frame(); return pause(); } frame(); requestAnimationFrame(run); }
+function play() { if (!tl || locked) return; if (now > tl.dur - .1) now = 0; playing = true; icons(); lastT = performance.now(); Engine.settle(tl, now, PW).then(() => { lastT = performance.now(); requestAnimationFrame(run); }); }
+function pause() { playing = false; icons(); }
+const icons = () => { $('ico').setAttribute('d', playing ? 'M6 4h4v16H6zM14 4h4v16h-4z' : 'M7 4v16l13-8z'); $('play').setAttribute('aria-label', playing ? 'Pause' : 'Play'); $('big').setAttribute('aria-label', playing ? 'Pause preview' : 'Play preview'); $('big').firstElementChild.style.opacity = playing ? 0 : .92; };
+$('play').onclick = $('big').onclick = () => { if (!playing && now > 0 && !play.used) now = 0; play.used = 1; playing ? pause() : play(); };
+$('seek').oninput = e => { if (!tl) return; pause(); play.used = 1; now = e.target.value / 1000 * tl.dur; paint(); };
+
+/* ---------- export ---------- */
+let retry = false;
+function say(s, again) { const m = $('msg'); m.textContent = s; m.hidden = !s; retry = !!again; if (again) { const b = document.createElement('button'); b.className = 'line'; b.textContent = 'Try again'; b.onclick = () => { say(''); again(); }; m.append(' ', b); } }
+let stop = false, file = null, url = null; const FPS = 30;
+const CODECS = ['avc1.640028', 'avc1.4d0028', 'avc1.42e028', 'avc1.640032', 'avc1.42001f'];
+async function pick() { if (!window.VideoEncoder) return null; for (const [w, h, rate] of [[1080, 1920, 11e6], [720, 1280, 6e6]]) for (const codec of CODECS) { const c = { codec, width: w, height: h, bitrate: rate, framerate: FPS, avc: { format: 'avc' } }; try { if ((await VideoEncoder.isConfigSupported(c)).supported) return c; } catch {} } return null; }
+async function make() {
+  if (!tl || locked) return; pause(); say(''); locked = true; stop = false; const T = tl; let lock, enc; const relock = () => { if (locked && !file && document.visibilityState === 'visible') navigator.wakeLock?.request('screen').then(l => lock = l).catch(() => {}); }; document.addEventListener('visibilitychange', relock);
+  $('busy').hidden = false; $('big').hidden = true; $('bar').hidden = true; $('export').disabled = true; $('form').inert = true; $('pct').textContent = '0%'; $('prog').style.setProperty('--p', '0%'); $('show').scrollIntoView({ block: 'start' });
+  try { lock = await navigator.wakeLock?.request('screen'); } catch {}
+  try {
+    const conf = await pick(); if (!conf) throw Error('codec'); let fail = null;
+    await Promise.race([Promise.all([500, 600, 700].map(w => document.fonts.load(`${w} 40px "Barlow Condensed"`))), new Promise(r => setTimeout(r, 4000))]).catch(() => {});
+    const out = []; let size = 0; // pieces of the finished file; no second full copy in memory
+    const onData = (d, pos) => { if (pos === size) { out.push(d.slice()); size += d.length; return; } let at = 0; for (const c of out) { const a = Math.max(pos, at), b = Math.min(pos + d.length, at + c.length); if (a < b) c.set(d.subarray(a - pos, b - pos), a - at); at += c.length; } if (pos + d.length > size) { out.push(d.slice(size - pos)); size = pos + d.length; } };
+    const mux = new Mp4Muxer.Muxer({ target: new Mp4Muxer.StreamTarget({ onData }), video: { codec: 'avc', width: conf.width, height: conf.height, frameRate: FPS }, fastStart: 'in-memory' });
+    enc = new VideoEncoder({ output: (c, m) => mux.addVideoChunk(c, m), error: e => fail = e }); enc.configure(conf); Engine.size(cv, conf.width);
+    const N = Math.round(T.dur * FPS), t0 = performance.now();
+    for (let i = 0; i < N; i++) {
+      if (stop) throw Error('stopped'); if (fail) throw fail; const t = i / FPS;
+      if (!await Engine.settle(T, t, conf.width, () => stop)) { if (stop) throw Error('stopped'); throw Error(Engine.lost ? 'lost' : 'map'); }
+      if (i % 30 === 0) Engine.warm(T, t + 1, conf.width, 2); Engine.draw(cv, T, t);
+      const f = new VideoFrame(cv, { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS) }); enc.encode(f, { keyFrame: i % 60 === 0 }); f.close();
+      while (enc.encodeQueueSize > 3 && !fail) await new Promise(r => setTimeout(r, 4));
+      if (i % 6 === 0) { const p = i / N * 100, left = (performance.now() - t0) / (i + 1) * (N - i) / 1000; $('pct').textContent = Math.floor(p) + '%'; $('prog').style.setProperty('--p', p + '%'); if (i > 60) $('stage').textContent = `${left > 75 ? 'About ' + Math.ceil(left / 60) + ' min' : 'Less than ' + Math.max(10, Math.ceil(left / 10) * 10) + ' s'} left. Keep this screen open.`; await new Promise(r => setTimeout(r)); }
+    }
+    await enc.flush(); if (fail) throw fail; mux.finalize(); file = new Blob(out, { type: 'video/mp4' }); finish(T);
+    if (conf.width < 1080) say('This device can only encode 720 × 1280, so the video is that size.');
+  } catch (e) {
+    if (e.message !== 'stopped') { console.error(e); say(e.message === 'codec' ? 'This iPhone can\'t make the video. Update to the latest iOS and try again.' : e.message === 'lost' ? 'The phone paused the drawing. Keep this page open and on screen, then try again.' : e.message === 'map' ? 'Part of the map didn\'t load. Check your connection and try again.' : 'The video stopped before it was finished. Close other apps or tabs and try again.'); }
+    back();
+  } finally { document.removeEventListener('visibilitychange', relock); try { if (enc && enc.state !== 'closed') enc.close(); } catch {} lock?.release?.().catch(() => {}); $('busy').hidden = true; $('stage').textContent = 'Drawing your video. Keep this screen open.'; }
+}
+function finish(T) { cv.hidden = true; url = URL.createObjectURL(file); const v = document.createElement('video'); Object.assign(v, { src: url, controls: true, playsInline: true, loop: true, muted: true, id: 'vid' }); $('frame').prepend(v); v.play().catch(() => {}); $('done').hidden = false; $('make').hidden = true; $('form').inert = false; $('save').focus({ preventScroll: true }); }
+function back() { locked = false; $('vid')?.remove(); if (url) URL.revokeObjectURL(url); url = file = null; cv.hidden = false; Engine.size(cv, PW); $('done').hidden = true; $('make').hidden = $('big').hidden = $('bar').hidden = false; $('form').inert = false; $('export').disabled = !tl; icons(); paint(); }
+// the written half of the result: journeys with distances, ready to paste as a caption
+const summary = T => [T.title, '', ...T.legs.map((l, i) => `${i + 1}. ${T.stops[i].name} to ${T.stops[i + 1].name}, ${RIDES[l.mode][0].toLowerCase()}, ${Engine.dist(T, l.kmTotal)}`), '', `Total: ${Engine.dist(T, T.km)}`].join('\n');
+$('copy').onclick = () => tl && navigator.clipboard.writeText(summary(tl)).then(() => say('Journey list copied.'), () => say(summary(tl)));
+$('export').onclick = make; $('cancel').onclick = () => stop = true; $('edit').onclick = () => { say(''); back(); };
+$('form').addEventListener('input', () => file && (say(''), back()), true); $('form').addEventListener('click', e => file && e.target.closest('button,label') && (say(''), back()), true);
+let dl; const dlReady = (window.claude?.use ? window.claude.use('downloads') : Promise.resolve(null)).then(d => dl = d).catch(() => null);
+$('save').onclick = async () => {
+  const name = (trip.title.trim() || 'My trip').replace(/[^\p{L}\p{N} _-]/gu, '').trim().replace(/\s+/g, '-') || 'My-trip', d = dl || await Promise.race([dlReady, new Promise(r => setTimeout(r, 8000))]);
+  if (!d) return say('Saving isn\'t available in this view. Open this page from your own Claude account in a browser and make the video there.');
+  try { await d.save({ filename: name + '.mp4', data: file }); say('Saved to Photos. Add your music in Instagram or your editor.'); }
+  catch (e) { say(e?.code === 'declined' ? 'Not saved. In Settings, allow Travel Map to add photos, then try again.' : e?.code === 'rate_limited' ? 'A save is already open. Wait a moment, then try again.' : e?.code === 'too_large' ? 'The file is too large for this app. Choose the Quick pace and make it again.' : e?.code === 'host_unavailable' ? 'This app can\'t save files. Open the page in a browser to save the video.' : 'The video could not be saved here. Try opening the page in a browser.'); }
+};
+if (hot?.ready) hot.ready(boot); else boot(hot?.data);
+}
