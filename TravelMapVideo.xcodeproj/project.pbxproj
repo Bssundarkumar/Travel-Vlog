@@ -10,6 +10,7 @@
 		A10000000000000000000031 /* WebScreen.swift */ = {isa = PBXBuildFile; fileRef = A10000000000000000000011 /* WebScreen.swift */; };
 		A10000000000000000000032 /* BundledFiles.swift */ = {isa = PBXBuildFile; fileRef = A10000000000000000000012 /* BundledFiles.swift */; };
 		A10000000000000000000033 /* NativeBridge.swift */ = {isa = PBXBuildFile; fileRef = A10000000000000000000013 /* NativeBridge.swift */; };
+		A10000000000000000000099 /* Landmark.swift */ = {isa = PBXBuildFile; fileRef = A10000000000000000000098 /* Landmark.swift */; };
 		A10000000000000000000034 /* Assets.xcassets */ = {isa = PBXBuildFile; fileRef = A10000000000000000000014 /* Assets.xcassets */; };
 		A10000000000000000000035 /* web */ = {isa = PBXBuildFile; fileRef = A10000000000000000000015 /* web */; };
 		A10000000000000000000036 /* PrivacyInfo.xcprivacy */ = {isa = PBXBuildFile; fileRef = A10000000000000000000016 /* PrivacyInfo.xcprivacy */; };
@@ -19,6 +20,7 @@
 		A10000000000000000000011 /* WebScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebScreen.swift; sourceTree = "<group>"; };
 		A10000000000000000000012 /* BundledFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BundledFiles.swift; sourceTree = "<group>"; };
 		A10000000000000000000013 /* NativeBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeBridge.swift; sourceTree = "<group>"; };
+		A10000000000000000000098 /* Landmark.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Landmark.swift; sourceTree = "<group>"; };
 		A10000000000000000000014 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A10000000000000000000015 /* web */ = {isa = PBXFileReference; lastKnownFileType = folder; path = web; sourceTree = "<group>"; };
 		A10000000000000000000016 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
@@ -45,6 +47,7 @@
 				A10000000000000000000011 /* WebScreen.swift */,
 				A10000000000000000000012 /* BundledFiles.swift */,
 				A10000000000000000000013 /* NativeBridge.swift */,
+				A10000000000000000000098 /* Landmark.swift */,
 				A10000000000000000000014 /* Assets.xcassets */,
 				A10000000000000000000015 /* web */,
 				A10000000000000000000016 /* PrivacyInfo.xcprivacy */,
@@ -113,6 +116,7 @@
 				A10000000000000000000031 /* WebScreen.swift */,
 				A10000000000000000000032 /* BundledFiles.swift */,
 				A10000000000000000000033 /* NativeBridge.swift */,
+				A10000000000000000000099 /* Landmark.swift */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

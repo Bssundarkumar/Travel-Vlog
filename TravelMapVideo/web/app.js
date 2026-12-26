@@ -24,6 +24,7 @@ const sample = () => ({ title: 'Two weeks around the Med', unit: 'km', pace: 'no
 const KEY = 'travel-map-video:trip'; let trip, open = -1, routes = [], tl = null, now = 0, playing = false, locked = false, version = 0;
 const num = (x, m) => Number.isFinite(x) && Math.abs(x) <= m, str = (x, n = 80) => typeof x === 'string' ? x.slice(0, n) : '';
 const clean = t => ({ title: str(t.title, 60), unit: t.unit === 'mi' ? 'mi' : 'km', pace: ['quick', 'slow'].includes(t.pace) ? t.pace : 'normal', color: COLORS.some(c => c[0] === t.color) ? t.color : COLORS[0][0], sample: !!t.sample, built: !!t.built, shots: (Array.isArray(t.shots) ? t.shots : []).filter(s => typeof s?.id === 'string').slice(0, 30).map(s => ({ id: s.id, ...(num(s.at, 1e14) ? { at: s.at } : {}), ...(num(s.lat, 84) && num(s.lng, 180) ? { lat: s.lat, lng: s.lng } : {}) })),
+  credits: Object.fromEntries(Object.entries(t.credits && typeof t.credits === 'object' ? t.credits : {}).filter(([k, v]) => typeof v === 'string').slice(0, 60).map(([k, v]) => [k, v.slice(0, 120)])),
   modes: t.modes.map(m => RIDES[m] ? m : 'car'), stops: t.stops.map(s => ({ name: str(s?.name), area: str(s?.area), cc: str(s?.cc, 3), country: str(s?.country), ...(num(s?.lat, 85) && num(s?.lng, 180) ? { lat: s.lat, lng: s.lng } : {}), via: !!s?.via, photos: Array.isArray(s?.photos) ? s.photos.filter(x => typeof x === 'string').slice(0, 5) : [] })) });
 const valid = t => t && Array.isArray(t.stops) && t.stops.length > 1 && Array.isArray(t.modes) && t.modes.length === t.stops.length - 1;
 const hot = window.claude?.hot;
@@ -60,7 +61,7 @@ const inUse = []; // decoded photos, oldest first
 function hold(id, blob, c) {
   const k = 112 / Math.min(c.width, c.height), t = document.createElement('canvas'); t.width = t.height = 112; t.getContext('2d').drawImage(c, (112 - c.width * k) / 2, (112 - c.height * k) / 2, c.width * k, c.height * k);
   const p = { url: t.toDataURL('image/jpeg', .8), im: null, wait: null, get: () => p.im, load: () => p.im ? Promise.resolve() : p.wait ||= picture(blob).then(c => { p.im = c; inUse.push(p); while (inUse.length > 6) { const o = inUse.shift(); o.im.width = o.im.height = 0; o.im = null; } paint(); }).catch(() => {}).finally(() => p.wait = null) };
-  p.thumb = t; c.width = 0; pics.set(id, p);
+  p.thumb = t; p.credit = trip.credits?.[id]; c.width = 0; pics.set(id, p);
 }
 async function loadPhotos() { const ids = new Set([...trip.stops.flatMap(s => s.photos || []), ...trip.shots.map(s => s.id)]); if (ids.size) { await Promise.all([...ids].filter(i => !pics.has(i)).map(async id => { const b = await idb('readonly', o => o.get(id)); if (b) try { hold(id, b, await picture(b)); } catch {} })); trip.stops.forEach(s => { if (s.photos) s.photos = s.photos.filter(i => pics.has(i)); }); trip.shots = trip.shots.filter(s => pics.has(s.id)); list(); changed(); }
   const keys = await idb('readonly', o => o.getAllKeys()); for (const k of keys || []) if (!ids.has(k) && !pics.has(k)) idb('readwrite', o => o.delete(k)); }
@@ -177,7 +178,15 @@ async function suggest(inp, i) {
   if (r.length) return show(r.slice(0, 8));
   closeSug(); trip.stops[i].err = 'No match. Check the address, or try a nearby town or a Google Maps link.'; hints();
 }
-function choose(i, p) { closeSug(); qn++; trip.stops[i] = { ...p, via: trip.stops[i].via, photos: trip.stops[i].photos }; trip.sample = false; list(); changed(); const next = trip.stops.findIndex((s, k) => k > i && !placed(s)); if (next > 0) $('s' + next).focus(); else $('s' + i)?.blur(); }
+function choose(i, p) { closeSug(); qn++; trip.stops[i] = { ...p, via: trip.stops[i].via, photos: trip.stops[i].photos }; trip.sample = false; list(); changed(); if (p.poi) landmark(trip.stops[i]); const next = trip.stops.findIndex((s, k) => k > i && !placed(s)); if (next > 0) $('s' + next).focus(); else $('s' + i)?.blur(); }
+// A famous place picked from Apple Maps gets the photo from its Wikipedia article, with the credit shown on the print.
+// Skipped when the place already has photos of yours; remove it like any other photo.
+async function landmark(s) {
+  if (!window.nativeLandmark || s.photos?.length) return;
+  let r; try { r = await window.nativeLandmark(s); } catch { return; } if (!r?.data || !trip.stops.includes(s) || s.photos?.length) return;
+  try { const bytes = Uint8Array.from(atob(r.data), ch => ch.charCodeAt(0)), c = await picture(new Blob([bytes], { type: 'image/jpeg' })), id = crypto.randomUUID?.() || Date.now() + '-' + Math.random(), b = await new Promise(y => c.toBlob(y, 'image/jpeg', .9)); if (!b) return;
+    trip.credits = { ...trip.credits, [id]: r.credit }; hold(id, b, c); idb('readwrite', o => o.put(b, id)); s.photos = [id]; list(); changed(); note(`Added a photo of ${s.name} from Wikipedia. Remove it if you like.`); } catch {}
+}
 const L = $('list');
 L.addEventListener('input', e => { const b = e.target.closest('.stop'); if (!b) return; const i = +b.dataset.i, s = trip.stops[i], v = e.target.value;
   if (e.target.dataset.rename) { s.name = v; return changed(); }
