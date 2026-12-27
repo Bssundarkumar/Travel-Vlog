@@ -180,7 +180,7 @@ function arc(A, B, n = 160) {
 }
 async function route(A, B, mode) {
   let p = null, note = '';
-  if (mode === 'car' || mode === 'bus' || mode === 'bike') { p = await land('road', A, B); if (!p) note = 'No road link found, so this is drawn as a direct line.'; }
+  if (mode === 'car' || mode === 'bus' || mode === 'bike' || mode === 'cycle' || mode === 'scooter') { p = await land('road', A, B); if (!p) note = 'No road link found, so this is drawn as a direct line.'; }
   if (mode === 'train') { p = await land('rail', A, B); if (!p) note = 'No railway link found, so this is drawn as a direct line.'; }
   if (mode === 'ship') { p = await ship(A, B); if (!p) note = 'No sea route found, so this is drawn as a direct line.'; }
   p ||= arc(A, B);
