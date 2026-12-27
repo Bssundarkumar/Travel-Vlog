@@ -6,7 +6,7 @@ import UIKit
 /// Tiles are kept only for this run of the app, in memory and in a temporary folder that is emptied the first time it is used in each run.
 enum MapDetail {
     static let size = 512 // pixels per tile
-    private static let gate = Gate(4) // snapshots at once
+    private static let gate = Gate(6) // snapshots at once
     private static let memory: NSCache<NSString, NSString> = {
         let c = NSCache<NSString, NSString>()
         c.totalCostLimit = 48 << 20
@@ -38,15 +38,29 @@ enum MapDetail {
         return text
     }
 
+    /// Snapshots carry an Apple Maps logo in a corner, so a wider area is taken and only the middle is kept:
+    /// the logo falls in the margin, and the credit is drawn once on the video instead. The snapshot comes at the
+    /// screen's scale whatever is asked, so the middle is redrawn at exactly `size` pixels.
     @MainActor private static func snapshot(z: Int, x: Int, y: Int) async -> Data? {
-        let world = MKMapRect.world, side = world.size.width / Double(1 << z)
+        let world = MKMapRect.world, side = world.size.width / Double(1 << z), pad = 0.125
         let options = MKMapSnapshotter.Options()
-        options.mapRect = MKMapRect(x: world.origin.x + Double(x) * side, y: world.origin.y + Double(y) * side, width: side, height: side)
-        options.size = CGSize(width: size, height: size)
+        options.mapRect = MKMapRect(x: world.origin.x + (Double(x) - pad) * side, y: world.origin.y + (Double(y) - pad) * side,
+                                    width: side * (1 + 2 * pad), height: side * (1 + 2 * pad))
+        options.size = CGSize(width: Double(size) * (1 + 2 * pad), height: Double(size) * (1 + 2 * pad))
         options.preferredConfiguration = MKImageryMapConfiguration(elevationStyle: .flat)
         options.traitCollection = UITraitCollection { $0.displayScale = 1; $0.userInterfaceStyle = .light }
-        guard let shot = try? await MKMapSnapshotter(options: options).start() else { return nil }
-        return shot.image.jpegData(compressionQuality: 0.85)
+        var shot = try? await MKMapSnapshotter(options: options).start()
+        if shot == nil { shot = try? await MKMapSnapshotter(options: options).start() }
+        guard let cg = shot?.image.cgImage else { return nil }
+        let k = Double(cg.width) / (1 + 2 * pad), m = k * pad
+        guard let middle = cg.cropping(to: CGRect(x: m, y: m, width: k, height: k).integral) else { return nil }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let out = UIGraphicsImageRenderer(size: CGSize(width: size, height: size), format: format).image { _ in
+            UIImage(cgImage: middle).draw(in: CGRect(x: 0, y: 0, width: size, height: size))
+        }
+        return out.jpegData(compressionQuality: 0.85)
     }
 
     /// The street route from a to b ([lat, lng] each), by car ("drive") or on foot ("walk"), as
@@ -79,8 +93,33 @@ extension MapDetail {
         return ["data": data.base64EncodedString(), "credit": "Street view: Apple Maps Look Around"]
     }
 
+    /// Look Around imagery is taken along roads, so a pin in a square or a building often has none of its own.
+    /// The pin is tried first, then rings of points 50, 100 and 150 m around it, nearest first.
+    private static func nearestScene(_ spot: CLLocationCoordinate2D) async -> MKLookAroundScene? {
+        if let scene = await scene(at: spot) { return scene }
+        for r in [50.0, 100, 150] {
+            let ring = (0..<8).map { i -> CLLocationCoordinate2D in
+                let a = Double(i) * .pi / 4
+                return CLLocationCoordinate2D(latitude: spot.latitude + r * cos(a) / 111_320,
+                                              longitude: spot.longitude + r * sin(a) / (111_320 * max(0.01, cos(spot.latitude * .pi / 180))))
+            }
+            let found = await withTaskGroup(of: (Int, MKLookAroundScene?).self) { group in
+                for (i, c) in ring.enumerated() { group.addTask { (i, await scene(at: c)) } }
+                var best: (Int, MKLookAroundScene)?
+                for await (i, s) in group { if let s, best == nil || i < best!.0 { best = (i, s) } }
+                return best?.1
+            }
+            if let found { return found }
+        }
+        return nil
+    }
+
+    @MainActor private static func scene(at c: CLLocationCoordinate2D) async -> MKLookAroundScene? {
+        try? await MKLookAroundSceneRequest(coordinate: c).scene
+    }
+
     @MainActor private static func lookAroundImage(_ spot: CLLocationCoordinate2D) async -> UIImage? {
-        guard let scene = try? await MKLookAroundSceneRequest(coordinate: spot).scene else { return nil }
+        guard let scene = await nearestScene(spot) else { return nil }
         let options = MKLookAroundSnapshotter.Options()
         options.size = CGSize(width: 1600, height: 1200)
         options.traitCollection = UITraitCollection { $0.displayScale = 1 }
