@@ -43,7 +43,7 @@ struct VideoStepView: View {
     private var setup: some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
             Text("Video shape").font(.headline)
-            Picker("Video shape", selection: $doc.shape) {
+            SwiftUI.Picker("Video shape", selection: $doc.shape) {
                 Text("Tall").tag("tall")
                 Text("Square").tag("square")
                 Text("Landscape").tag("wide")
@@ -108,9 +108,8 @@ struct VideoStepView: View {
     }
 
     private func failed(_ text: String) -> some View {
-        MessageBanner(text: text, systemImage: "exclamationmark.triangle.fill", actionTitle: "Try Again") {
-            Task { await engine.makeVideo() }
-        }
+        MessageBanner(text: text, systemImage: "exclamationmark.triangle.fill", actionTitle: "Try Again",
+                      action: { Task { await engine.makeVideo() } })
     }
 
     // MARK: - After making
@@ -185,7 +184,7 @@ struct VideoStepView: View {
     private func optionPicker(_ title: String, selection: Binding<String>, options: [(String, String)]) -> some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
             Text(title).font(.subheadline.weight(.semibold))
-            Picker(title, selection: selection) {
+            SwiftUI.Picker(title, selection: selection) {
                 ForEach(options, id: \.0) { value, label in Text(label).tag(value) }
             }
             .pickerStyle(.menu)

@@ -26,7 +26,7 @@ final class NativeBridge: NSObject, WKScriptMessageHandlerWithReply {
             switch op {
             case "event":
                 guard let type = body["type"] as? String, !type.isEmpty, type.count <= 32 else { return (nil, "bad request") }
-                await onEvent?(type, body["data"])
+                onEvent?(type, body["data"])
             case "places":
                 return (try await Self.places(body["q"] as? String ?? ""), nil)
             case "landmark":

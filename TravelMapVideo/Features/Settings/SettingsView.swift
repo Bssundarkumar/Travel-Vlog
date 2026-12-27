@@ -12,16 +12,16 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section("Appearance") {
-                    Picker("Appearance", selection: $settings.appearance) {
+                    SwiftUI.Picker("Appearance", selection: $settings.appearance) {
                         ForEach(AppSettings.Appearance.allCases) { Text($0.title).tag($0) }
                     }
                 }
                 Section {
-                    Picker("Distances", selection: $settings.unit) {
+                    SwiftUI.Picker("Distances", selection: $settings.unit) {
                         Text("Kilometres").tag("km")
                         Text("Miles").tag("mi")
                     }
-                    Picker("Video shape", selection: $settings.shape) {
+                    SwiftUI.Picker("Video shape", selection: $settings.shape) {
                         Text("Tall (Reels, TikTok)").tag("tall")
                         Text("Square").tag("square")
                         Text("Landscape (YouTube)").tag("wide")

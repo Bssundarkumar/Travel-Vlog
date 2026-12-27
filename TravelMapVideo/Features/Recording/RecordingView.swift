@@ -51,9 +51,8 @@ struct RecordingView: View {
 
                 if !allowed {
                     MessageBanner(text: "Location is off for Travel Vlog. Turn it on in Settings to record a journey.",
-                                  systemImage: "location.slash.fill", actionTitle: "Open Settings") {
-                        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-                    }
+                                  systemImage: "location.slash.fill", actionTitle: "Open Settings",
+                                  action: { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } })
                 }
                 if let problem { MessageBanner(text: problem, systemImage: "exclamationmark.triangle.fill") }
                 if working {
