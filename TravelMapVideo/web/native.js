@@ -11,6 +11,7 @@
         await call({ op }); return { status: 'done' };
       } catch (e) { const text = String(e?.message || e); throw { code: /denied/.test(text) ? 'declined' : 'unavailable', message: text }; }
     };
+    window.nativeEmit = (type, data) => call({ op: 'event', type, data }).catch(() => {}); // news for the SwiftUI screens
     window.nativePlaces = q => call({ op: 'places', q }); // Apple Maps; rejects when offline
     window.nativeLandmark = p => call({ op: 'landmark', name: p.name, lat: p.lat, lng: p.lng }); // { data: base64 JPEG, credit } or null
     const save = f => send('finish', f);

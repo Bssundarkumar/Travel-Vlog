@@ -1,6 +1,6 @@
 # Travel Vlog for iPhone
 
-Needs a Mac with Xcode 15 or later and an iPhone on iOS 17 or later.
+Needs a Mac with Xcode 15 or later and an iPhone on iOS 17 or later. Build with Xcode 26 to get the Liquid Glass look on iOS 26; older Xcode versions build the same app with standard materials.
 
 ## Put it on your iPhone
 
@@ -14,13 +14,17 @@ With a free Apple ID the app stops opening after 7 days; press Run again to rene
 
 ## What is inside
 
-| File | Job |
+The screens are native SwiftUI; one bundled web page does the map, routes, 3D vehicles and video export. See `docs/native-redesign.md` for how they fit together.
+
+| Folder or file | Job |
 |---|---|
-| `WebScreen.swift` | Shows the bundled app full screen and recovers if iOS clears its memory |
+| `App/`, `Features/` | SwiftUI screens: Home, Trips, the five-step trip editor, Record, Settings |
+| `DesignSystem/` | Colours, type, spacing, Liquid Glass helpers and shared components |
+| `Models/`, `Services/` | The trip format and `TripStore`, which saves each trip as a file |
+| `Bridge/RenderEngine.swift` | The one web view, and the typed calls and events between Swift and the page |
 | `BundledFiles.swift` | Serves the `web` folder, so everything works offline |
-| `NativeBridge.swift` | Saves the video to Photos and keeps the screen on while it draws |
-| `web/` | The app itself: editor, routes, 3D renderer, video export, world map |
-| `web/native.js` | Connects the page to the Swift side |
+| `NativeBridge.swift` | Saves the video to Photos, keeps the screen on, photo picker, address search, recording |
+| `web/` | Map renderer and video export (`app.js` holds `window.TV`, the API the native screens call) |
 
 If something fails, connect the iPhone and open Safari on the Mac > Develop > your iPhone to see the page's error messages.
 

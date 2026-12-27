@@ -9,14 +9,24 @@ import WebKit
 final class NativeBridge: NSObject, WKScriptMessageHandlerWithReply {
     private var file: URL?
     private var handle: FileHandle?
+    /// Receives the page's events for the SwiftUI screens (see RenderEngine).
+    var onEvent: (@MainActor (String, Any?) -> Void)?
 
     func userContentController(_ controller: WKUserContentController,
                                didReceive message: WKScriptMessage) async -> (Any?, String?) {
+        // Only the app's own bundled pages may use the bridge.
+        guard message.frameInfo.isMainFrame, message.frameInfo.securityOrigin.protocol == "travelmap",
+              message.frameInfo.securityOrigin.host == "localhost" else {
+            return (nil, "not allowed")
+        }
         guard let body = message.body as? [String: Any], let op = body["op"] as? String else {
             return (nil, "bad request")
         }
         do {
             switch op {
+            case "event":
+                guard let type = body["type"] as? String, !type.isEmpty, type.count <= 32 else { return (nil, "bad request") }
+                onEvent?(type, body["data"])
             case "places":
                 return (try await Self.places(body["q"] as? String ?? ""), nil)
             case "landmark":

@@ -7,8 +7,8 @@
 :root{color-scheme:light dark;--bg:light-dark(#fff,#0a1c21);--ink:light-dark(#0c2b30,#eaf4f5);--soft:light-dark(#4c6a70,#9dbac0);--line:light-dark(#d3dfe1,#24424a);--field:light-dark(#f1f6f6,#122b32);--sea:#0f3f6e;--go:#d93a1e;--ring:light-dark(#0f3f6e,#8fd0ff)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}html,body{margin:0}
-body{background:var(--bg);color:var(--ink);font:16px/1.45 Barlow,system-ui,sans-serif;overflow-x:clip}
-h1,h2{font-family:"Barlow Condensed","Arial Narrow",sans-serif;line-height:1.05;margin:0}h1{font-size:36px;font-weight:700}h2{font-size:26px;font-weight:600}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:-apple-system,BlinkMacSystemFont,system-ui,sans-serif;line-height:1.15;margin:0}h1{font-size:32px;font-weight:700}h2{font-size:22px;font-weight:600}
 button,input,select{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none;min-height:44px;border-radius:10px}
 :focus-visible{outline:3px solid var(--ring);outline-offset:2px}[hidden]{display:none!important}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
@@ -21,15 +21,15 @@ main{display:grid;grid-template-columns:minmax(0,1fr)}
 #frame canvas,#frame video{width:100%;height:100%;display:block}#frame video{object-fit:contain;background:#000}
 #big{position:absolute;inset:0;width:100%;border-radius:0;display:grid;place-items:start center;padding-top:108%}#big svg{width:64px;filter:drop-shadow(0 3px 10px #0007)}
 #busy{position:absolute;inset:auto 0 0;padding:44px 18px 18px;background:linear-gradient(#02142200,#021422e6 45%);text-align:center}
-#busy b{font:700 40px/1 "Barlow Condensed",sans-serif;display:block}#busy i{display:block;height:6px;border-radius:3px;background:#fff4;margin:10px 0;overflow:hidden}#busy i::before{content:"";display:block;height:100%;width:var(--p,0%);background:#fff}
+#busy b{font:600 40px/1 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;font-variant-numeric:tabular-nums;display:block}#busy i{display:block;height:6px;border-radius:3px;background:#fff4;margin:10px 0;overflow:hidden}#busy i::before{content:"";display:block;height:100%;width:var(--p,0%);background:#fff}
 #busy button{color:#fff;text-decoration:underline;padding:0 16px}
 #bar{display:flex;align-items:center;gap:10px;width:min(100%,420px)}#bar button{width:44px;flex:none;color:#fff}#bar svg{width:24px;display:block;margin:auto}#bar input{flex:1;accent-color:#fff;height:44px}#bar span{font-variant-numeric:tabular-nums;white-space:nowrap}
 #done{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}#msg{margin:0;text-align:center;max-width:44ch;white-space:pre-line}#msg button{color:inherit;margin:8px}
 .solid{background:var(--go);color:#fff;font-weight:600;padding:0 22px}.white{background:#fff;color:#0c2b30;font-weight:600;padding:0 22px}.line{border:1.5px solid currentColor;padding:0 18px;font-weight:500}
 #frame{touch-action:pan-y}#frame[data-shape=square]{aspect-ratio:1;height:auto;width:min(100%,62svh,640px)}#frame[data-shape=wide]{aspect-ratio:16/9;height:auto;width:100%}#frame[data-shape=wide] #big,#frame[data-shape=square] #big{place-items:center;padding-top:0}
 #rec{margin:0 0 14px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}#rec p{flex-basis:100%;margin:0;color:var(--soft);font-size:15px}#recdrop{color:var(--soft);text-decoration:underline;padding:0 10px}#show:has(#done:not([hidden])) #tip,#show:has(#busy:not([hidden])) #tip{display:none}#tip{margin:-4px 0 0;font-size:14px;opacity:.75;text-align:center}
-#ghost{position:absolute;z-index:3;pointer-events:none;translate:-50% -50%;display:grid;justify-items:center;gap:4px}#ghost i{width:30px;height:30px;border-radius:50%;background:var(--go);border:5px solid #fff;box-shadow:0 4px 14px #0008}#ghost span{font:600 15px/1 Barlow,sans-serif;background:#fff;color:#0c2b30;padding:5px 8px;border-radius:8px;white-space:nowrap}
-#rides{position:absolute;z-index:3;background:#fff;color:#0c2b30;border-radius:14px;padding:8px 8px 6px;box-shadow:0 10px 30px #0007}#rides p{margin:0 4px 6px;font:600 14px/1.2 Barlow,sans-serif;white-space:nowrap}#rides{max-width:calc(100% - 16px)}#rides div{display:flex;flex-wrap:wrap;gap:0}#rides button{width:36px;height:40px;border-radius:10px;color:#0c2b30;display:grid;place-items:center}#rides button[aria-pressed=true]{background:#0c2b30;color:#fff}#rides svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#ghost{position:absolute;z-index:3;pointer-events:none;translate:-50% -50%;display:grid;justify-items:center;gap:4px}#ghost i{width:30px;height:30px;border-radius:50%;background:var(--go);border:5px solid #fff;box-shadow:0 4px 14px #0008}#ghost span{font:600 15px/1 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;background:#fff;color:#0c2b30;padding:5px 8px;border-radius:8px;white-space:nowrap}
+#rides{position:absolute;z-index:3;background:#fff;color:#0c2b30;border-radius:14px;padding:8px 8px 6px;box-shadow:0 10px 30px #0007}#rides p{margin:0 4px 6px;font:600 14px/1.2 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;white-space:nowrap}#rides{max-width:calc(100% - 16px)}#rides div{display:flex;flex-wrap:wrap;gap:0}#rides button{width:36px;height:40px;border-radius:10px;color:#0c2b30;display:grid;place-items:center}#rides button[aria-pressed=true]{background:#0c2b30;color:#fff}#rides svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 @media(min-width:860px){main{grid-template-columns:minmax(0,1fr) minmax(340px,42%);min-height:100svh}#show{order:2;position:sticky;top:0;height:100svh;align-content:center}#frame{height:min(74svh,860px)}}
 </style>
 <main>
@@ -64,7 +64,7 @@ ol{list-style:none;margin:0;padding:0}
 .ride label:has(:checked){background:var(--ink);color:var(--bg)}.ride label:has(:focus-visible){outline:3px solid var(--ring);outline-offset:2px}
 .go p{margin:3px 0 0;font-weight:500}.go p small{display:block;font-weight:400;font-size:14px;color:var(--soft)}
 li:has(>.go) .pics{border-left:4px solid var(--go);margin-left:9px;padding-left:19px}.pics{display:flex;gap:8px;padding:8px 0 2px;margin-left:12px;padding-left:20px;min-height:56px;align-items:center}.pics button{position:relative;width:56px;height:56px;padding:0;border-radius:10px;flex:none}.pics img{width:56px;height:56px;border-radius:10px;display:block}
-.pics b{position:absolute;right:-6px;top:-6px;width:22px;height:22px;border-radius:50%;background:var(--ink);color:var(--bg);font:600 16px/21px Barlow,sans-serif}.caps{display:grid;gap:6px;margin:4px 0 0 12px;padding:0 0 4px 20px}li:has(>.go) .caps{border-left:4px solid var(--go);margin-left:9px;padding-left:19px}.caps label{display:grid;grid-template-columns:32px minmax(0,1fr);gap:8px;align-items:center}.caps img{width:32px;height:32px;border-radius:6px}.caps input{height:40px;border:1.5px solid var(--line);border-radius:10px;background:var(--field);padding:0 10px;font-size:16px;width:100%}
+.pics b{position:absolute;right:-6px;top:-6px;width:22px;height:22px;border-radius:50%;background:var(--ink);color:var(--bg);font:600 16px/21px -apple-system,BlinkMacSystemFont,system-ui,sans-serif}.caps{display:grid;gap:6px;margin:4px 0 0 12px;padding:0 0 4px 20px}li:has(>.go) .caps{border-left:4px solid var(--go);margin-left:9px;padding-left:19px}.caps label{display:grid;grid-template-columns:32px minmax(0,1fr);gap:8px;align-items:center}.caps img{width:32px;height:32px;border-radius:6px}.caps input{height:40px;border:1.5px solid var(--line);border-radius:10px;background:var(--field);padding:0 10px;font-size:16px;width:100%}
 .pics .addp{width:auto;min-width:56px;height:44px;padding:0 14px;border:1.5px dashed var(--soft);color:var(--soft);font-weight:500}.pics img~b{pointer-events:none}
 #add{margin:14px 0 30px 32px}
 #shots{border-top:1.5px solid var(--line);padding:24px 0 26px}#shots p{margin:6px 0 14px;color:var(--soft)}#shots .line:disabled{opacity:.6}
@@ -102,6 +102,16 @@ fieldset{border:0;padding:0;margin:0}legend{padding:0;font-weight:500;margin-bot
 <div id="make"><span id="sum"></span><button class="solid" id="export" disabled>Make video</button></div>
 <div id="toast" role="status" hidden><span></span><button>Undo</button></div>
 
+<style>
+/* Inside the iPhone app only the map preview shows; the SwiftUI screens hold the editor and every control. */
+html[data-host=native],html[data-host=native] body{background:transparent;height:100%;overflow:hidden}
+html[data-host=native] #form,html[data-host=native] #make,html[data-host=native] #toast,html[data-host=native] #show>h1,html[data-host=native] #bar,html[data-host=native] #tip,html[data-host=native] #done,html[data-host=native] #msg,html[data-host=native] #busy,html[data-host=native] #big,html[data-host=native] #empty{display:none!important}
+html[data-host=native] main{display:block;height:100%}
+html[data-host=native] #show{background:transparent;padding:0;height:100%;display:grid;place-items:center;position:static}
+html[data-host=native] #frame{height:min(100svh,calc(100vw * 16 / 9));box-shadow:none;border-radius:14px}
+html[data-host=native] #frame[data-shape=square]{width:min(100vw,100svh);height:auto}
+html[data-host=native] #frame[data-shape=wide]{width:min(100vw,calc(100svh * 16 / 9));height:auto}
+</style>
 <script src="native.js"></script>
 <script src="lib/three.min.js"></script>
 <script src="lib/mp4-muxer.js"></script>

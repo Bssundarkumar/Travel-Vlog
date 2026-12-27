@@ -115,8 +115,8 @@ gl_FragColor=vec4(o,k);}` });
   function onGlobe(c, x, y) { const R0 = globeR(c), a = latOf(c.y), b = latOf(y), l = (x - c.x) * 2 * Math.PI, z = Math.sin(a) * Math.sin(b) + Math.cos(a) * Math.cos(b) * Math.cos(l); return z < .04 ? null : [FW / 2 + R0 * Math.cos(b) * Math.sin(l), FH / 2 - R0 * (Math.cos(a) * Math.sin(b) - Math.sin(a) * Math.cos(b) * Math.cos(l))]; }
 
   /* ---------- timeline ---------- */
-  const VERB = { plane: 'by plane', car: 'by car', bus: 'by bus', train: 'by train', bike: 'by motorbike', ship: 'by ship', walk: 'on foot' };
-  const SPEED = { plane: 700, car: 70, bus: 55, train: 90, bike: 60, ship: 30, walk: 4.5 }; // km/h, for an estimate when no times were recorded
+  const VERB = { plane: 'by plane', car: 'by car', bus: 'by bus', train: 'by train', bike: 'by motorbike', cycle: 'by bicycle', scooter: 'by scooter', ship: 'by ship', walk: 'on foot' };
+  const SPEED = { plane: 700, car: 70, bus: 55, train: 90, bike: 60, cycle: 16, scooter: 35, ship: 30, walk: 4.5 }; // km/h, for an estimate when no times were recorded
   const flag = cc => /^[A-Za-z]{2}$/.test(cc || '') ? String.fromCodePoint(...[...cc.toUpperCase()].map(c => 0x1F1E6 + c.charCodeAt(0) - 65)) : '';
   function stats(trip, legs, stops) { // the end card's extra line: time travelling, the longest journey, flags
     let h = 0; legs.forEach(l => h += l.hours ?? (l.km / (SPEED[l.mode] || 60) + (l.mode === 'plane' ? 1.5 : 0)));
@@ -263,7 +263,7 @@ gl_FragColor=vec4(o,k);}` });
     if (l.mode === 'train') { // coaches follow the engine like links of a chain, with a gentle bend at most
       const f = .6 * px / FW * c.W; let h = ang(d), x = 0, y = 0; const e0 = Vehicles.get('engine'); e0.rotation.z = h; e0.position.set(0, 0, 0); rig.add(e0);
       for (let i = 1; i < 3; i++) { let k = ang(Math.max(0, d - i * f)) - h; k = Math.atan2(Math.sin(k), Math.cos(k)); const n = h + cl(k, -.5, .5) * ss(0, 2 * f, d); x -= .3 * (Math.cos(h) + Math.cos(n)); y -= .3 * (Math.sin(h) + Math.sin(n)); h = n; const o = Vehicles.get('coach', i); o.rotation.z = h; o.position.set(x, y, 0); rig.add(o); } }
-    else { const m = put(Vehicles.get(l.mode), d); if (l.mode === 'walk') m.step(t * 9); if (l.mode === 'ship') m.position.z = 0; if (l.mode === 'plane') m.rotation.x = 0; if (l.mode === 'car' || l.mode === 'bus' || l.mode === 'bike') m.position.z = Math.abs(Math.sin(t * 17)) * .006; }
+    else { const m = put(Vehicles.get(l.mode), d); if (l.mode === 'walk') m.step(t * 9); if (l.mode === 'ship') m.position.z = 0; if (l.mode === 'plane') m.rotation.x = 0; if (l.mode === 'car' || l.mode === 'bus' || l.mode === 'bike' || l.mode === 'scooter' || l.mode === 'cycle') m.position.z = Math.abs(Math.sin(t * 17)) * .006; }
     const shoot = (x, y, s = 1) => { ren.setViewport(0, 0, box, box); ren.setScissor(0, 0, box, box); ren.setScissorTest(true); ren.setClearColor(0, 0); ren.clear(); ren.render(vs, vcam); const e = 2, f = view * s / box; g.drawImage(gl, e, gl.height - box + e, box - 2 * e, box - 2 * e, x - view * s / 2 + e * f, y - view * s / 2 + e * f, view * s - 2 * e * f, view * s - 2 * e * f); }; // inset, so the frame's edge never picks up map pixels
     if (l.mode === 'plane') { const v = at(l, d), q = project(c, v.x, v.y); floor.visible = false; vs.overrideMaterial = dark; if (q) shoot(q[0] + 14, q[1] + 26, .8); vs.overrideMaterial = null; shoot(here[0], here[1], 1 + .12 * Math.sin(Math.PI * d / l.len)); floor.visible = true; }
     else shoot(here[0], here[1] - (l.mode === 'walk' ? 0 : 6 * k));
