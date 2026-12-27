@@ -25,11 +25,17 @@ struct PhotosStepView: View {
                                 .frame(minHeight: Spacing.touch)
                         }
                         .disabled(stop.photos.count >= 5 || busy)
+                        Button {
+                            Task { await engine.addStreetView(toStop: i) }
+                        } label: {
+                            Label("Add Street View", systemImage: "binoculars").frame(minHeight: Spacing.touch)
+                        }
+                        .disabled(stop.photos.count >= 5 || busy)
                     } header: {
                         Text(stop.name).textCase(nil).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
                     } footer: {
                         Text(stop.photos.count >= 5 ? "This place has the most photos it can hold (5)."
-                                                    : "Up to 5 photos. They appear when the journey reaches \(stop.name).")
+                                                    : "Up to 5 photos. They appear when the journey reaches \(stop.name). Street view is a picture from Apple Maps Look Around, where it is available.")
                     }
                 }
             }

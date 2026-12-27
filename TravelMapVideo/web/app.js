@@ -211,6 +211,14 @@ async function landmark(s) {
   try { const bytes = Uint8Array.from(atob(r.data), ch => ch.charCodeAt(0)), c = await picture(new Blob([bytes], { type: 'image/jpeg' })), id = crypto.randomUUID?.() || Date.now() + '-' + Math.random(), b = await new Promise(y => c.toBlob(y, 'image/jpeg', .9)); if (!b) return;
     trip.credits = { ...trip.credits, [id]: r.credit }; hold(id, b, c); idb('readwrite', o => o.put(b, id)); s.photos = [id]; list(); changed(); note(`Added a photo of ${s.name} from Wikipedia. Remove it if you like.`); } catch {}
 }
+// A street-level picture of a place from Apple Look Around, added to its photos when asked. Look Around covers
+// only some cities; the answer says why nothing was added.
+async function streetView(s) {
+  if (!window.nativeLookAround) return 'Street view needs the iPhone app.'; if ((s.photos?.length || 0) >= MAX) return `${s.name} already has ${MAX} photos.`;
+  let r; try { r = await window.nativeLookAround(s); } catch { return 'Street view didn\'t load. Check your connection.'; } if (!r?.data) return `There is no street view at ${s.name}.`; if (!trip.stops.includes(s) || (s.photos?.length || 0) >= MAX) return '';
+  const bytes = Uint8Array.from(atob(r.data), ch => ch.charCodeAt(0)), c = await picture(new Blob([bytes], { type: 'image/jpeg' })), id = crypto.randomUUID?.() || Date.now() + '-' + Math.random(), b = await new Promise(y => c.toBlob(y, 'image/jpeg', .9)); if (!b) return 'Street view didn\'t load.';
+  trip.credits = { ...trip.credits, [id]: r.credit }; hold(id, b, c); await idb('readwrite', o => o.put(b, id)); s.photos = [...(s.photos || []), id]; list(); changed(); return '';
+}
 const L = $('list');
 L.addEventListener('input', e => { const b = e.target.closest('.stop'); if (!b || e.target.closest('.when')) return; const i = +b.dataset.i, s = trip.stops[i], v = e.target.value;
   if (e.target.dataset.rename) { s.name = v; return changed(); }
@@ -423,6 +431,7 @@ window.TV = {
     let addr = []; if (window.nativePlaces && q.length >= 4 && (looksLikeAddress(q) || !towns.length)) try { addr = ((await window.nativePlaces(q)) || []).filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lng)).map(p => ({ ...p, pin: true })); } catch {}
     return (looksLikeAddress(q) ? [...addr, ...towns] : [...towns, ...addr]).slice(0, 8).map(p => ({ name: p.name, area: p.area || '', cc: p.cc || '', country: p.country || '', lat: p.lat, lng: p.lng, poi: !!p.poi, sub: where(p) })); },
   async landmark(i) { const s = trip.stops[i]; if (s && placed(s)) await landmark(s); return null; },
+  async streetView(i) { const s = trip.stops[i]; if (!s || !placed(s)) throw Error('Choose this place first.'); const why = await streetView(s); if (why) throw Error(why); return state(); },
   thumbs(ids) { const o = {}; for (const id of ids || []) { const p = pics.get(id); if (p) o[id] = p.url; } return o; },
   async addStopPhotos(i) { const s = trip.stops[i]; if (!s || !placed(s)) throw Error('Choose this place first.'); photoFor = i; await watch($('f' + i), () => pickInto('files', MAX - (s.photos?.length || 0))); return state(); },
   async addTripPhotos() { await watch($('trip-add'), () => pickInto('tripfiles', Math.max(0, 30 - trip.shots.length))); return state(); },

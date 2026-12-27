@@ -69,6 +69,26 @@ enum MapDetail {
     }
 }
 
+extension MapDetail {
+    /// A street-level picture at this spot from Apple Maps Look Around, as ["data": base64 JPEG, "credit": String],
+    /// or nil where Look Around has no imagery (it covers only some cities).
+    static func lookAround(lat: Double, lng: Double) async -> [String: Any]? {
+        let spot = CLLocationCoordinate2D(latitude: lat, longitude: lng)
+        guard CLLocationCoordinate2DIsValid(spot), let image = await lookAroundImage(spot),
+              let data = image.jpegData(compressionQuality: 0.88) else { return nil }
+        return ["data": data.base64EncodedString(), "credit": "Street view: Apple Maps Look Around"]
+    }
+
+    @MainActor private static func lookAroundImage(_ spot: CLLocationCoordinate2D) async -> UIImage? {
+        guard let scene = try? await MKLookAroundSceneRequest(coordinate: spot).scene else { return nil }
+        let options = MKLookAroundSnapshotter.Options()
+        options.size = CGSize(width: 1600, height: 1200)
+        options.traitCollection = UITraitCollection { $0.displayScale = 1 }
+        options.pointOfInterestFilter = .excludingAll
+        return try? await MKLookAroundSnapshotter(scene: scene, options: options).snapshot.image
+    }
+}
+
 /// Lets only so many tasks through at once.
 private actor Gate {
     private var free: Int

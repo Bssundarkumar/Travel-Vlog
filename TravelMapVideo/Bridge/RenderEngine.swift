@@ -138,6 +138,11 @@ final class RenderEngine {
         _ = try? await run("TV.landmark(i)", ["i": index], timeout: 30)
     }
 
+    /// Adds an Apple Look Around picture of the place to its photos. Shows why when there is none.
+    func addStreetView(toStop index: Int) async {
+        do { _ = try await run("TV.streetView(i)", ["i": index], timeout: 30) } catch { message = error.localizedDescription }
+    }
+
     /// Opens the photo picker for one place. The renderer reads each photo's time and keeps a small copy.
     func addPhotos(toStop index: Int) async {
         do { _ = try await run("TV.addStopPhotos(i)", ["i": index], timeout: nil) } catch { message = error.localizedDescription }

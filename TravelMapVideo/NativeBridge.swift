@@ -40,6 +40,9 @@ final class NativeBridge: NSObject, WKScriptMessageHandlerWithReply {
             case "route":
                 guard let a = body["a"] as? [Double], let b = body["b"] as? [Double] else { return (nil, "bad request") }
                 return (await MapDetail.route(from: a, to: b, how: body["how"] as? String ?? "drive"), nil)
+            case "lookaround":
+                guard let lat = body["lat"] as? Double, let lng = body["lng"] as? Double else { return (nil, "bad request") }
+                return (await MapDetail.lookAround(lat: lat, lng: lng), nil)
             case "share":
                 try handle?.close()
                 handle = nil
