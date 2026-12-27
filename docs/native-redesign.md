@@ -93,7 +93,7 @@ dropped.
 | Trips | `Features/Trips/TripsView.swift` | All trips, search, duplicate, delete with confirmation |
 | Editor | `Features/TripCreation/TripEditorView.swift` | Five steps in a tappable step bar, Back/Next bar; any step opens directly, so editing never forces the whole flow |
 | 1 Places | `Features/Destinations/JourneyStepView.swift`, `PlaceSearchView.swift` | Trip name, start, stops, destination, optional dates, pass-through, rename on video, reorder (Edit or menu), remove with confirmation |
-| 2 Transport | `Features/Transportation/TransportStepView.swift` | All 7 vehicles as labelled buttons per journey, distance, route notes |
+| 2 Transport | `Features/Transportation/TransportStepView.swift` | All 9 vehicles (bicycle and scooter added) as labelled buttons per journey, distance, route notes |
 | 3 Photos | `Features/Photos/PhotosStepView.swift` | Native picker, thumbnails, captions, move earlier/later, remove, photos from the road with placement and reassignment |
 | 4 Review | `Features/TripCreation/ReviewStepView.swift` | Live map with glass play bar, distance/length/places/photos, journey timeline, edit links; map editing still works |
 | 5 Video | `Features/VideoPreview/VideoStepView.swift`, `Features/Export/ExportProgressPanel.swift` | Shape, More options (title, look, pace, units, colour), Create Video, real progress with stage and Cancel, Save to Photos, Share, Copy Journey List, Back to Editing |

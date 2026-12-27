@@ -1,4 +1,4 @@
-// Seven low-poly vehicles. Each faces +x, stands on z = 0 and is about 1 unit long.
+// Nine low-poly vehicles. Each faces +x, stands on z = 0 and is about 1 unit long.
 const Vehicles = (() => {
   const T = THREE, mats = {};
   const M = (c, rough = .55, metal = 0) => mats[c + rough + metal] ||= new T.MeshStandardMaterial({ color: c, roughness: rough, metalness: metal });
@@ -17,6 +17,13 @@ const Vehicles = (() => {
   };
   const cyl = (g, r, h, m, x, y, z, axis = 'y', r2 = r) => add(g, new T.CylinderGeometry(r, r2, h, 24), m, x, y, z, axis === 'z' ? Math.PI / 2 : 0, 0, axis === 'x' ? -Math.PI / 2 : 0);
   const wheels = (g, xs, y, r, w = .05) => { for (const x of xs) for (const s of [-1, 1]) { cyl(g, r, w, M('#15181a', .9), x, s * y, r); cyl(g, r * .55, w + .008, M('#c9d0d4', .35, .5), x, s * y, r); } };
+  // a rod or a limb between two points
+  const tube = (g, m, r, a, b, round = false) => { const v = new T.Vector3(...b).sub(new T.Vector3(...a)), o = add(g, round ? new T.CapsuleGeometry(r, v.length(), 4, 10) : new T.CylinderGeometry(r, r, v.length(), 10), m, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2); o.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), v.normalize()); return o; };
+  // a rider seen from the side: hips, shoulders, hands and feet as [x, z]; arms and legs come in pairs
+  const rider = (g, hip, sh, hand, knee, foot, top, bottom) => { const skin = M('#c98d66', .8);
+    tube(g, top, .085, [hip[0], 0, hip[1]], [sh[0], 0, sh[1]], true); const hx = sh[0] + (sh[0] - hip[0]) * .35, hz = sh[1] + .11;
+    add(g, new T.SphereGeometry(.075, 18, 14), skin, hx, 0, hz); add(g, new T.SphereGeometry(.085, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2), M('#ffffff', .3), hx - .01, 0, hz + .015, Math.PI / 2);
+    for (const s of [-1, 1]) { tube(g, top, .03, [sh[0], s * .1, sh[1] - .02], [hand[0], s * .15, hand[1]], true); tube(g, bottom, .04, [hip[0], s * .07, hip[1]], [knee[0], s * .1, knee[1]], true); tube(g, bottom, .034, [knee[0], s * .1, knee[1]], [foot[0], s * .1, foot[1]], true); add(g, new T.SphereGeometry(.03, 10, 8), skin, hand[0], s * .15, hand[1]); } };
   const wing = (g, pts, t, m, z) => { const s = new T.Shape(); pts.forEach(([x, y], i) => i ? s.lineTo(x, y) : s.moveTo(x, y)); s.closePath(); return add(g, new T.ExtrudeGeometry(s, { depth: t, bevelSize: .004, bevelThickness: .004, bevelSegments: 1 }), m, 0, 0, z); };
 
   const make = {
@@ -77,6 +84,28 @@ const Vehicles = (() => {
       for (const s of [-1, 1]) { limb(jacket, .03, [0, s * .1, .6], [.15, s * .14, .48]); limb(M('#26343c', .9), .04, [-.1, s * .07, .4], [.08, s * .1, .33]); limb(M('#26343c', .9), .034, [.08, s * .1, .33], [-.01, s * .1, .15]); }
       return g;
     },
+    cycle() {
+      const g = new T.Group(), blk = M('#15181a', .8), frame = M('#19b8e6', .35, .2), chrome = M('#c9d0d4', .3, .6);
+      for (const x of [.3, -.3]) { add(g, new T.TorusGeometry(.17, .02, 10, 32), blk, x, 0, .19, Math.PI / 2); cyl(g, .025, .05, chrome, x, 0, .19);
+        for (let i = 0; i < 8; i++) { const a = i * Math.PI / 8; tube(g, chrome, .003, [x - Math.cos(a) * .155, 0, .19 - Math.sin(a) * .155], [x + Math.cos(a) * .155, 0, .19 + Math.sin(a) * .155]); } }
+      const R = [-.3, 0, .19], F = [.3, 0, .19], B = [-.03, 0, .17], S = [-.1, 0, .46], H = [.2, 0, .47], Hb = [.23, 0, .38];
+      for (const [a, b] of [[S, B], [B, Hb], [[-.09, 0, .43], H], [H, Hb], [Hb, F]]) tube(g, frame, .017, a, b);
+      for (const s of [-1, 1]) { tube(g, frame, .011, [R[0], s * .03, R[2]], [B[0], s * .02, B[2]]); tube(g, frame, .011, [R[0], s * .03, R[2]], [S[0], s * .015, S[2] - .02]); }
+      tube(g, chrome, .012, H, [.17, 0, .55]); tube(g, blk, .013, [.17, -.15, .55], [.17, .15, .55]); block(g, .13, .07, .03, blk, -.12, 0, .47, .012); cyl(g, .045, .03, chrome, B[0], 0, B[2]);
+      rider(g, [-.11, .55], [.06, .8], [.17, .56], [.05, .43], [-.02, .17], M('#ff4b2e', .75), M('#26343c', .9));
+      return g;
+    },
+    scooter() {
+      const g = new T.Group(), body = M('#7fd1c3', .3, .15), blk = M('#15181a', .8), chrome = M('#c9d0d4', .3, .6);
+      for (const x of [.3, -.27]) { add(g, new T.TorusGeometry(.085, .035, 12, 28), blk, x, 0, .12, Math.PI / 2); cyl(g, .045, .05, chrome, x, 0, .12); }
+      slab(g, [[-.44, .2], [-.42, .33], [-.33, .41], [-.06, .41], [-.01, .3], [-.01, .16], [-.36, .13]], .26, body, 0, .03);
+      block(g, .22, .18, .035, body, .1, 0, .13, .012); slab(g, [[.19, .14], [.27, .14], [.31, .5], [.27, .58], [.22, .55]], .22, body, 0, .02);
+      slab(g, [[.2, .2], [.25, .27], [.39, .25], [.4, .19]], .1, body, 0, .015); tube(g, chrome, .016, [.29, 0, .55], [.3, 0, .2]);
+      block(g, .08, .12, .06, body, .26, 0, .6, .02); tube(g, blk, .013, [.25, -.18, .64], [.25, .18, .64]); add(g, new T.SphereGeometry(.035, 14, 10), M('#fff6d8', .2), .31, 0, .63);
+      block(g, .3, .16, .05, M('#5a3b2a', .8), -.2, 0, .41, .02); block(g, .03, .1, .03, M('#7a0d08', .3), -.44, 0, .26, .008);
+      rider(g, [-.16, .52], [-.09, .8], [.23, .64], [.06, .5], [.1, .18], M('#f2c14e', .75), M('#1f5f8b', .85));
+      return g;
+    },
     ship() {
       const g = new T.Group(), white = M('#fbfcfc', .4), navy = M('#143a5a', .45);
       const hull = (k, h, m, z) => { const s = new T.Shape(); s.moveTo(-.5 * k, -.11 * k); s.lineTo(.22 * k, -.11 * k); s.quadraticCurveTo(.42 * k, -.09 * k, .52 * k, 0); s.quadraticCurveTo(.42 * k, .09 * k, .22 * k, .11 * k); s.lineTo(-.5 * k, .11 * k); s.closePath(); return add(g, new T.ExtrudeGeometry(s, { depth: h, bevelSize: .006, bevelThickness: .006, bevelSegments: 2 }), m, 0, 0, z); };
@@ -98,7 +127,7 @@ const Vehicles = (() => {
       return g;
     }
   };
-  const size = { plane: 300, car: 205, bus: 250, train: 250, bike: 205, ship: 290, walk: 185 }; // px on the 1080 frame
+  const size = { plane: 300, car: 205, bus: 250, train: 250, bike: 205, cycle: 200, scooter: 200, ship: 290, walk: 185 }; // px on the 1080 frame
   const cache = {}, get = (k, i = 0) => cache[k + i] ||= make[k]();
   return { size, get };
 })();
