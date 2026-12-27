@@ -2,12 +2,22 @@ import SwiftUI
 
 @main
 struct TravelMapVideoApp: App {
+    @State private var store = TripStore()
+    @State private var engine = RenderEngine()
+    @State private var settings = AppSettings()
+    @State private var router = AppRouter()
+
     init() { _ = Recorder.shared } // a recording that was running when the app was ended carries on
+
     var body: some Scene {
         WindowGroup {
-            WebScreen()
-                .ignoresSafeArea()
-                .background(Color(red: 15 / 255, green: 63 / 255, blue: 110 / 255).ignoresSafeArea())
+            RootView()
+                .environment(store)
+                .environment(engine)
+                .environment(settings)
+                .environment(router)
+                .tint(AppColors.accent)
+                .preferredColorScheme(settings.appearance.colorScheme)
         }
     }
 }
