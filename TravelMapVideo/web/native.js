@@ -1,4 +1,4 @@
-// Bridge to the iPhone app: saving to Photos, sharing, keeping the screen on, address search, landmark photos and trip recording. In a browser it does nothing.
+// Bridge to the iPhone app: saving to Photos, sharing, keeping the screen on, address search, landmark photos, close-up map tiles, street routes and trip recording. In a browser it does nothing.
 {
   const native = window.webkit?.messageHandlers?.native, call = m => native.postMessage(m);
   if (native) {
@@ -13,6 +13,8 @@
     };
     window.nativeEmit = (type, data) => call({ op: 'event', type, data }).catch(() => {}); // news for the SwiftUI screens
     window.nativePlaces = q => call({ op: 'places', q }); // Apple Maps; rejects when offline
+    window.nativeTile = (z, x, y) => call({ op: 'tile', z, x, y }); // an Apple Maps satellite tile, 512 px base64 JPEG, or null; needs a connection
+    window.nativeRoute = ({ a, b, how }) => call({ op: 'route', a: [a.lat, a.lng], b: [b.lat, b.lng], how }); // { path: [lng, lat, ...], km } along the streets, or null
     window.nativeLandmark = p => call({ op: 'landmark', name: p.name, lat: p.lat, lng: p.lng }); // { data: base64 JPEG, credit } or null
     const save = f => send('finish', f);
     window.nativeShare = f => send('share', f); // the share sheet; rejects with 'cancelled' when closed

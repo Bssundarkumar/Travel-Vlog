@@ -242,7 +242,11 @@ $('opts').addEventListener('change', e => { const k = e.target.name; if (k) { tr
 /* ---------- routes and timeline ---------- */
 const cache = new Map();
 const tkey = (a, b) => [a.lat, a.lng, b.lat, b.lng].map(x => (+x).toFixed(5)).join(); // a recorded journey belongs to exactly these two pins
-const routed = (a, b, mode) => { const tr = trip.tracks?.[tkey(a, b)]; if (tr) return Promise.resolve({ path: tr.path, km: tr.km, hours: tr.h }); const k = [a.lat, a.lng, b.lat, b.lng, mode].join(); if (!cache.has(k)) cache.set(k, ask({ a, b, mode }).catch(e => { cache.delete(k); throw e; })); return cache.get(k); };
+// Within a town or a region, the bundled roads (major roads only) are too coarse, so the iPhone app asks Apple Maps for the
+// street-by-street route when there is a connection; otherwise, and for longer journeys, the bundled roads are used.
+const STREET = { car: 'drive', bus: 'drive', bike: 'drive', scooter: 'drive', cycle: 'walk', walk: 'walk' };
+const street = (a, b, mode) => { const how = STREET[mode], d = KM(a.lng, a.lat, b.lng, b.lat); if (!window.nativeRoute || !how || d > (how === 'walk' ? 40 : 150) || d < .05 || navigator.onLine === false) return Promise.resolve(null); return window.nativeRoute({ a, b, how }).then(r => r?.path?.length >= 4 ? { path: r.path, km: r.km || 0, note: '' } : null, () => null); };
+const routed = (a, b, mode) => { const tr = trip.tracks?.[tkey(a, b)]; if (tr) return Promise.resolve({ path: tr.path, km: tr.km, hours: tr.h }); const k = [a.lat, a.lng, b.lat, b.lng, mode].join(); if (!cache.has(k)) cache.set(k, street(a, b, mode).then(r => r || ask({ a, b, mode })).catch(e => { cache.delete(k); throw e; })); return cache.get(k); };
 const drop = () => { tl = null; $('export').disabled = true; $('sum').textContent = 'Add your places'; tray(); ping(); };
 async function changed(first) {
   store(); const v = ++version, st = trip.stops; $('export').disabled = true; if (st.some(s => !placed(s))) { routes = []; drop(); $('sum').textContent = st.filter(placed).length < 2 ? 'Add at least two places' : 'One place still needs a match'; return hints(); }

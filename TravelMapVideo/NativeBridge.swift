@@ -4,7 +4,7 @@ import UIKit
 import WebKit
 
 /// The things the page cannot do by itself: save a video to Photos, keep the screen on, look up street addresses,
-/// fetch a photo of a famous place, open the share sheet, and record the trip from the phone's location.
+/// fetch a photo of a famous place, fetch close-up map tiles and street routes, open the share sheet, and record the trip from the phone's location.
 /// Each reply is (value, error); exactly one of them is set.
 final class NativeBridge: NSObject, WKScriptMessageHandlerWithReply {
     private var file: URL?
@@ -34,6 +34,12 @@ final class NativeBridge: NSObject, WKScriptMessageHandlerWithReply {
                     return (nil, "bad request")
                 }
                 return (await Landmark.photo(name: name, lat: lat, lng: lng), nil)
+            case "tile":
+                guard let z = body["z"] as? Int, let x = body["x"] as? Int, let y = body["y"] as? Int else { return (nil, "bad request") }
+                return (await MapDetail.tile(z: z, x: x, y: y), nil)
+            case "route":
+                guard let a = body["a"] as? [Double], let b = body["b"] as? [Double] else { return (nil, "bad request") }
+                return (await MapDetail.route(from: a, to: b, how: body["how"] as? String ?? "drive"), nil)
             case "share":
                 try handle?.close()
                 handle = nil
