@@ -51,12 +51,12 @@ extension View {
     func primaryActionStyle() -> some View {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
-            buttonStyle(.glassProminent).controlSize(.large)
+            buttonStyle(.glassProminent).controlSize(.large).tint(AppColors.accentFill)
         } else {
-            buttonStyle(.borderedProminent).controlSize(.large)
+            buttonStyle(.borderedProminent).controlSize(.large).tint(AppColors.accentFill)
         }
         #else
-        buttonStyle(.borderedProminent).controlSize(.large)
+        buttonStyle(.borderedProminent).controlSize(.large).tint(AppColors.accentFill)
         #endif
     }
 

@@ -68,7 +68,7 @@ struct ModePicker: View {
                     }
                     .frame(maxWidth: .infinity, minHeight: 64)
                     .foregroundStyle(on ? Color.white : Color.primary)
-                    .background(on ? AppColors.accent : AppColors.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .background(on ? AppColors.accentFill : AppColors.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(mode.title)
