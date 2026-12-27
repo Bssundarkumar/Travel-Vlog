@@ -12,7 +12,7 @@ h1,h2{font-family:"Barlow Condensed","Arial Narrow",sans-serif;line-height:1.05;
 button,input,select{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none;min-height:44px;border-radius:10px}
 :focus-visible{outline:3px solid var(--ring);outline-offset:2px}[hidden]{display:none!important}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-</style></head><body>
+</style></head><body class="home">
 <style>
 main{display:grid;grid-template-columns:minmax(0,1fr)}
 #show{background:var(--sea);color:#fff;padding:18px 16px 16px;display:grid;gap:12px;justify-items:center;--ring:#fff}
@@ -32,6 +32,67 @@ main{display:grid;grid-template-columns:minmax(0,1fr)}
 #rides{position:absolute;z-index:3;background:#fff;color:#0c2b30;border-radius:14px;padding:8px 8px 6px;box-shadow:0 10px 30px #0007}#rides p{margin:0 4px 6px;font:600 14px/1.2 Barlow,sans-serif;white-space:nowrap}#rides{max-width:calc(100% - 16px)}#rides div{display:flex;flex-wrap:wrap;gap:0}#rides button{width:36px;height:40px;border-radius:10px;color:#0c2b30;display:grid;place-items:center}#rides button[aria-pressed=true]{background:#0c2b30;color:#fff}#rides svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 @media(min-width:860px){main{grid-template-columns:minmax(0,1fr) minmax(340px,42%);min-height:100svh}#show{order:2;position:sticky;top:0;height:100svh;align-content:center}#frame{height:min(74svh,860px)}}
 </style>
+<style>
+/* home: matches the Travel Vlog home design (system font, soft cards, blue to purple button) */
+#home{--navy:#14234b;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;color:var(--navy);background:linear-gradient(#f4f7ff,#eef2fb);min-height:100svh;padding-bottom:calc(110px + env(safe-area-inset-bottom,0px))}
+body:not(.home) #home{display:none}body.home main,body.home #make{display:none}
+#hero{position:relative;height:300px;padding:calc(18px + env(safe-area-inset-top,0px)) 20px 0;overflow:hidden;border-bottom-left-radius:50% 22px;border-bottom-right-radius:50% 22px}
+#hero .sky{position:absolute;inset:0;width:100%;height:100%;z-index:0}
+#hero .brand{position:relative;z-index:1}#hero img{border-radius:18px;box-shadow:0 8px 20px #0b1f4a40;display:block}
+#hero h1{font:800 40px/1.05 inherit;font-family:inherit;color:var(--navy);margin:10px 0 4px;letter-spacing:-.5px}#hero p{margin:0;max-width:16em;font-size:18px;color:#2a3a5e;font-weight:500}
+.round{position:absolute;z-index:2;top:calc(18px + env(safe-area-inset-top,0px));right:18px;width:48px;height:48px;border-radius:50%;background:#fff;box-shadow:0 4px 14px #14234b26;display:grid;place-items:center}.round svg{width:24px;fill:var(--navy)}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:16px 12px 6px;margin-top:-10px;position:relative}
+.card{position:relative;text-align:left;display:grid;align-content:start;gap:4px;padding:14px 12px 44px;border-radius:20px;min-height:200px;box-shadow:0 6px 18px #14234b14}
+.card svg{width:64px;height:48px;margin-bottom:6px}.card b{font-size:17px;line-height:1.15;color:var(--navy)}.card span{font-size:13px;line-height:1.3;color:#3b4a66}
+.card.plan{background:linear-gradient(160deg,#e6efff,#d3e2ff)}.card.photos{background:linear-gradient(160deg,#fff4e3,#ffe6c4)}.card.rec{background:linear-gradient(160deg,#e3fbf0,#c9f2df)}
+.card .go{position:absolute;right:10px;bottom:10px;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;color:#fff;font-style:normal;font-weight:700}.go.b{background:#1f5fe0}.go.o{background:#ff8a1f}.go.g{background:#1e9a5a}
+.card.rec.on{background:linear-gradient(160deg,#ffe3e3,#ffc9c9)}.card.rec.on .go{background:#e02d2d}
+.hh{display:flex;align-items:center;gap:10px;font:700 24px/1.2 inherit;font-family:inherit;color:var(--navy);margin:22px 18px 10px}.hh svg{width:28px;fill:#1f3f8f}
+#htrip{margin:0 14px}.trip{display:grid;grid-template-columns:110px minmax(0,1fr) 52px;gap:12px;align-items:center;background:#fff;border-radius:18px;padding:10px;box-shadow:0 6px 18px #14234b14;width:100%;text-align:left}
+.trip .th{width:110px;height:76px;border-radius:12px;object-fit:cover;background:linear-gradient(135deg,#5aa6ff,#8a5cff)}.trip b{display:block;font-size:16px;line-height:1.2;margin-bottom:6px;color:var(--navy)}.trip small{display:block;font-size:14px;color:#4a5874;line-height:1.5}
+.trip .pl{width:48px;height:48px;border-radius:50%;background:#e8efff;display:grid;place-items:center}.trip .pl svg{width:20px;fill:#1f5fe0}
+.trip.none{grid-template-columns:1fr;text-align:center;padding:18px;color:#4a5874}
+.tools2{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:0 14px}.tools2 button{display:grid;justify-items:center;gap:6px;background:#fff;border-radius:18px;padding:14px 6px;box-shadow:0 4px 14px #14234b12;font-weight:600;font-size:15px;color:var(--navy)}
+.tools2 svg{width:34px;height:34px}.aa{font:800 28px/34px inherit;font-family:inherit;color:#1f5fe0}
+#hmake{display:flex;align-items:center;justify-content:center;gap:14px;margin:26px 22px 0;width:calc(100% - 44px);height:64px;border-radius:32px;color:#fff;font-weight:700;font-size:20px;background:linear-gradient(90deg,#1f5fe0,#8a5cff);box-shadow:0 10px 24px #4a4ae050}#hmake svg{width:24px;fill:#fff}#hmake i{font-style:normal;margin-left:auto}#hmake span{margin-left:auto}
+#tabs{position:fixed;z-index:9;left:0;right:0;bottom:0;display:flex;justify-content:space-around;background:#fff;border-top-left-radius:26px;border-top-right-radius:26px;box-shadow:0 -6px 20px #14234b14;padding:8px 0 calc(8px + env(safe-area-inset-bottom,0px));font-family:-apple-system,system-ui,sans-serif}
+#tabs button{display:grid;justify-items:center;gap:2px;width:120px;color:#5b6884;font-size:14px;font-weight:600;padding:4px 0 6px;border-bottom:3px solid transparent}#tabs svg{width:26px;height:26px;fill:currentColor}#tabs [aria-current=page]{color:#1f5fe0;border-bottom-color:#1f5fe0}
+body:not(.home) #make{bottom:calc(62px + env(safe-area-inset-bottom,0px));padding-bottom:10px}body:not(.home) #form{padding-bottom:200px}body:not(.home) #toast{bottom:170px}
+#export.solid{background:linear-gradient(90deg,#1f5fe0,#8a5cff)}
+@media(prefers-color-scheme:dark){#home{background:linear-gradient(#f4f7ff,#eef2fb)}}
+</style>
+<section id="home" aria-label="Home">
+  <div id="hero">
+    <svg class="sky" viewBox="0 0 430 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <defs><linearGradient id="hs" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#bcd8ff"/><stop offset=".5" stop-color="#e9ecff"/><stop offset=".78" stop-color="#ffd9a8"/><stop offset="1" stop-color="#ffc27a"/></linearGradient>
+      <radialGradient id="hg" cx=".72" cy=".62" r=".35"><stop offset="0" stop-color="#fff4c9"/><stop offset=".35" stop-color="#ffe0a0" stop-opacity=".8"/><stop offset="1" stop-color="#ffd08a" stop-opacity="0"/></radialGradient></defs>
+      <rect width="430" height="300" fill="url(#hs)"/><rect width="430" height="300" fill="url(#hg)"/><circle cx="310" cy="186" r="22" fill="#fff6d8"/>
+      <path d="M0 210 L60 170 L110 196 L170 140 L220 178 L268 150 L310 172 L370 128 L430 168 L430 300 L0 300Z" fill="#9db7e6" opacity=".75"/>
+      <path d="M0 230 L50 196 L120 226 L190 172 L250 214 L330 168 L430 214 L430 300 L0 300Z" fill="#6f8fcf" opacity=".85"/>
+      <path d="M0 252 L80 214 L150 244 L230 206 L300 246 L380 218 L430 236 L430 300 L0 300Z" fill="#4e6fb4"/>
+      <path d="M210 262 C260 238 330 232 430 246 L430 300 L190 300Z" fill="#7a6a5e"/><path d="M0 272 C90 252 170 258 250 276 L250 300 L0 300Z" fill="#33508f"/>
+    </svg>
+    <button id="hgear" class="round" aria-label="Video settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8zm8.3 4.5-.1-2.2 2-1.6-2-3.4-2.4.9-1.9-1.1-.4-2.5h-4l-.4 2.5-1.9 1.1-2.4-.9-2 3.4 2 1.6-.1 2.2-2 1.6 2 3.4 2.4-.9 1.9 1.1.4 2.5h4l.4-2.5 1.9-1.1 2.4.9 2-3.4z"/></svg></button>
+    <div class="brand"><img src="icon.png" alt="" width="72" height="72"><h1>Travel Vlog</h1><p>Turn your journeys into amazing travel videos</p></div>
+  </div>
+  <div class="cards">
+    <button class="card plan" id="hplan"><svg viewBox="0 0 64 48" aria-hidden="true"><path d="M4 18 L22 12 L40 18 L58 12 L58 40 L40 46 L22 40 L4 46Z" fill="#5aa6ff"/><path d="M22 12 L22 40 M40 18 L40 46" stroke="#fff" stroke-opacity=".6" stroke-width="2"/><path d="M30 26 C30 26 20 16 20 10 A10 10 0 1 1 40 10 C40 16 30 26 30 26Z" fill="#ff4b3e"/><circle cx="30" cy="10" r="4" fill="#fff"/><circle cx="48" cy="24" r="2.6" fill="#2f6fe0"/><circle cx="54" cy="18" r="2.6" fill="#2f6fe0"/><circle cx="56" cy="10" r="2.6" fill="#2f6fe0"/></svg>
+      <b>Plan &amp; Create</b><span>Choose places, route and make a video</span><i class="go b">→</i></button>
+    <button class="card photos" id="hbuild"><svg viewBox="0 0 64 48" aria-hidden="true"><g transform="rotate(8 44 26)"><rect x="26" y="10" width="34" height="28" rx="3" fill="#fff"/><rect x="29" y="13" width="28" height="18" fill="#e9a35c"/></g><rect x="6" y="6" width="38" height="32" rx="3" fill="#fff" transform="rotate(-6 25 22)"/><g transform="rotate(-6 25 22)"><rect x="9" y="9" width="32" height="21" fill="#7cc0f0"/><path d="M9 30 L20 18 L27 25 L33 19 L41 30Z" fill="#3a7a6e"/><circle cx="34" cy="14" r="3" fill="#ffd166"/></g></svg>
+      <b>Build from Photos</b><span>Turn your photos into a travel video</span><i class="go o">→</i></button>
+    <button class="card rec" id="hrec"><svg viewBox="0 0 64 48" aria-hidden="true"><path d="M14 8 H8 V16 M50 8 H56 V16 M14 40 H8 V32 M50 40 H56 V32" fill="none" stroke="#1d3a3a" stroke-width="4" stroke-linecap="round"/><circle cx="32" cy="24" r="10" fill="#ff2d2d"/></svg>
+      <b>Record My Trip</b><span id="hrecnote">Track your journey automatically</span><i class="go g">→</i></button>
+  </div>
+  <h2 class="hh"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6V4.5A1.5 1.5 0 0 1 9.5 3h5A1.5 1.5 0 0 1 16 4.5V6h3.5A1.5 1.5 0 0 1 21 7.5v11a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5v-11A1.5 1.5 0 0 1 4.5 6zm2 0h4V5h-4z"/></svg>Your Trip</h2>
+  <div id="htrip"></div>
+  <h2 class="hh"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21 15 9l2 2L5 23zM16 3l1 2.5L19.5 6 17 7l-1 2.5L15 7l-2.5-1L15 5zM21 10l.6 1.4L23 12l-1.4.6L21 14l-.6-1.4L19 12l1.4-.6z"/></svg>Create &amp; Edit</h2>
+  <div class="tools2">
+    <button id="hphotos"><svg viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="pg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b06cff"/><stop offset="1" stop-color="#6a5cff"/></linearGradient></defs><rect x="3" y="5" width="26" height="22" rx="4" fill="url(#pg)"/><path d="M5 25 L13 15 L19 21 L23 17 L28 23 L28 25Z" fill="#fff" opacity=".9"/><circle cx="22" cy="11" r="3" fill="#fff"/></svg>Photos</button>
+    <button id="htext"><span class="aa">Aa</span>Text</button>
+    <button id="hthemes"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3C8.8 3 3 8.6 3 15.5 3 22.4 8 27 14 27c2 0 2.6-1.3 2.2-2.6-.5-1.5.3-3.4 2.4-3.4H22c4 0 7-2.8 7-6.6C29 8.2 23.2 3 16 3z" fill="#ff9a2e"/><circle cx="10" cy="14" r="2.4" fill="#fff"/><circle cx="14" cy="8.6" r="2.4" fill="#fff"/><circle cx="21" cy="9" r="2.4" fill="#fff"/></svg>Themes</button>
+  </div>
+  <button id="hmake"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg><span>Make a Travel Video</span><i>→</i></button>
+</section>
 <main>
 <section id="show" aria-label="Preview">
   <h1>Travel Vlog</h1>
@@ -102,6 +163,7 @@ fieldset{border:0;padding:0;margin:0}legend{padding:0;font-weight:500;margin-bot
 <div id="make"><span id="sum"></span><button class="solid" id="export" disabled>Make video</button></div>
 <div id="toast" role="status" hidden><span></span><button>Undo</button></div>
 
+<nav id="tabs" aria-label="Screens"><button data-go="home" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 10.5V21h6.5v-6h5v6H21V10.5z"/></svg>Home</button><button data-go="edit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18 9 7l4 6 2-3 5 8z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="17" cy="6" r="2"/></svg>My Trip</button></nav>
 <script src="native.js"></script>
 <script src="lib/three.min.js"></script>
 <script src="lib/mp4-muxer.js"></script>

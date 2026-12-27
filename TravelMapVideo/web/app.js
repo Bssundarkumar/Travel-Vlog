@@ -235,7 +235,7 @@ $('opts').addEventListener('change', e => { const k = e.target.name; if (k) { tr
 const cache = new Map();
 const tkey = (a, b) => [a.lat, a.lng, b.lat, b.lng].map(x => (+x).toFixed(5)).join(); // a recorded journey belongs to exactly these two pins
 const routed = (a, b, mode) => { const tr = trip.tracks?.[tkey(a, b)]; if (tr) return Promise.resolve({ path: tr.path, km: tr.km, hours: tr.h }); const k = [a.lat, a.lng, b.lat, b.lng, mode].join(); if (!cache.has(k)) cache.set(k, ask({ a, b, mode }).catch(e => { cache.delete(k); throw e; })); return cache.get(k); };
-const drop = () => { tl = null; $('export').disabled = true; $('sum').textContent = 'Add your places'; $('empty').hidden = false; $('tip').hidden = true; $('big').hidden = true; $('bar').style.visibility = 'hidden'; cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); tray(); };
+const drop = () => { tl = null; setTimeout(homeTrip); $('export').disabled = true; $('sum').textContent = 'Add your places'; $('empty').hidden = false; $('tip').hidden = true; $('big').hidden = true; $('bar').style.visibility = 'hidden'; cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); tray(); };
 async function changed(first) {
   store(); const v = ++version, st = trip.stops; $('export').disabled = true; if (st.some(s => !placed(s))) { routes = []; drop(); $('sum').textContent = st.filter(placed).length < 2 ? 'Add at least two places' : 'One place still needs a match'; return hints(); }
   const modes = []; trip.modes.forEach((m, i) => modes[i] = isVia(i) ? modes[i - 1] : m);
@@ -249,7 +249,7 @@ async function changed(first) {
   stops.forEach((s, i) => { const inp = $('d' + st.indexOf(s)); if (inp && document.activeElement !== inp) { const t = s.at || when[i]; inp.value = t ? ymd(t) : ''; inp.classList.toggle('auto', !s.atSet && !!t); } }); // show the dates worked out from photos
   tl = Engine.build({ title: trip.title.trim() || 'My trip', unit: trip.unit, pace: trip.pace, color: trip.color, style: trip.style, shape: trip.shape, stops: stops.map((s, i) => ({ ...s, at: s.at || when[i] || undefined, k: st.indexOf(s), sub: where(s), pics: [...(s.photos || []).map(k => pics.get(k)).filter(Boolean), ...auto[i]] })), legs }); tray(); fit();
   if (first) { const p = tl.ph.find(p => p.type === 'leg' && p.i === Math.min(1, legs.length - 1)); now = p.a + (p.b - p.a) * .52; } now = Math.min(now, tl.dur - .01);
-  $('sum').innerHTML = `${esc(Engine.dist(tl, tl.km))}<small>${fmt(tl.dur)} video</small>`; $('export').disabled = false; $('empty').hidden = true; $('tip').hidden = false; if (!locked) $('big').hidden = false; $('bar').style.visibility = ''; paint();
+  $('sum').innerHTML = `${esc(Engine.dist(tl, tl.km))}<small>${fmt(tl.dur)} video</small>`; $('export').disabled = false; homeTrip(); $('empty').hidden = true; $('tip').hidden = false; if (!locked) $('big').hidden = false; $('bar').style.visibility = ''; paint();
 }
 
 /* ---------- preview ---------- */
@@ -276,6 +276,7 @@ let recTimer;
 async function recShow() { if (!REC) return; let st; try { st = await REC.status(); } catch { return; } const on = !!st?.on;
   $('rec').hidden = false; $('recgo').textContent = on ? 'Stop and make my trip' : 'Record my trip'; $('recgo').classList.toggle('solid', on); $('recgo').classList.toggle('line', !on); $('recdrop').hidden = !on;
   $('recnote').textContent = on ? `Recording since ${new Date(st.since * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })} · ${st.km} km so far. You can lock the phone or use other apps.` : 'Turn this on when you set off. The app follows your route, also in the background, and finds the places where you stayed.';
+  $('hrec').classList.toggle('on', on); $('hrec').querySelector('b').textContent = on ? 'Stop & Make Trip' : 'Record My Trip'; $('hrecnote').textContent = on ? `Recording · ${st.km} km so far` : 'Track your journey automatically';
   clearTimeout(recTimer); if (on) recTimer = setTimeout(recShow, 8000); }
 async function fromTrack(flat) {
   const P = []; for (let i = 0; i + 2 < flat.length; i += 3) P.push({ t: flat[i], lat: flat[i + 1], lng: flat[i + 2] });
@@ -296,7 +297,7 @@ if (REC) {
   $('recgo').onclick = async () => { const st = await REC.status().catch(() => null);
     if (!st?.on) { const ok = await REC.start().catch(() => null); if (!ok) say('Location is off for Travel Vlog. Turn it on in Settings, Travel Vlog, Location, then try again.'); return recShow(); }
     await REC.stop(); recShow(); const t = await fromTrack(await REC.points().catch(() => [])); if (!t) return say('There isn\'t a journey in this recording yet: it needs at least two places more than 15 km apart.');
-    const old = structuredClone(trip); trip = { ...trip, sample: false, built: false, recorded: true, title: t.title.slice(0, 60), stops: t.stops, modes: t.modes, tracks: { ...t.tracks }, shots: [] }; open = -1; now = .5; say(''); fields(); list(); await changed(); toast(`Trip made from your route: ${t.stops.length} places`, old); };
+    const old = structuredClone(trip); trip = { ...trip, sample: false, built: false, recorded: true, title: t.title.slice(0, 60), stops: t.stops, modes: t.modes, tracks: { ...t.tracks }, shots: [] }; open = -1; now = .5; say(''); fields(); list(); await changed(); toast(`Trip made from your route: ${t.stops.length} places`, old); go('edit'); };
   $('recdrop').onclick = async () => { await REC.clear().catch(() => {}); recShow(); note('Recording discarded'); };
   document.addEventListener('visibilitychange', () => document.hidden || recShow()); recShow();
 }
@@ -323,6 +324,24 @@ async function moveStop(k, ll) {
   if (KM(s.lng, s.lat, ll.lng, ll.lat) > 5) { const p = await ask({ spot: ll }).catch(() => null); next = { ...(p || { name: 'My place', area: '', cc: '', country: '' }), lat: ll.lat, lng: ll.lng, via: s.via, photos: (s.photos || []).filter(k => !trip.credits?.[k]) }; } // a Wikipedia photo belongs to the old place; yours stay
   trip.stops[k] = next; trip.sample = false; list(); changed(); toast(next.name === s.name ? `Moved ${s.name}` : `Moved ${s.name} to ${next.name}`, old);
 }
+
+/* ---------- home screen ---------- */
+// Everything here opens something the editor already does.
+function go(to, then) { document.body.classList.toggle('home', to === 'home'); document.querySelectorAll('#tabs button').forEach(b => b.toggleAttribute('aria-current', b.dataset.go === to) || b.removeAttribute('aria-current')); document.querySelectorAll('#tabs button').forEach(b => b.dataset.go === to ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')); scrollTo(0, 0); if (to === 'edit') { paint(); then?.(); } else { pause(); homeTrip(); } }
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => go(b.dataset.go));
+const into = el => el && requestAnimationFrame(() => el.scrollIntoView({ block: 'center', behavior: 'smooth' }));
+$('hplan').onclick = () => go('edit', () => { const i = trip.stops.findIndex(s => !placed(s)); if (i >= 0) $('s' + i)?.focus(); else into($('list')); });
+$('hbuild').onclick = () => go('edit', () => $('build').onclick());
+$('hrec').onclick = () => REC ? $('recgo').onclick() : go('edit', () => into($('rec')));
+$('hphotos').onclick = () => go('edit', () => into($('shots')));
+$('htext').onclick = () => go('edit', () => { into($('title')); $('title').focus(); });
+$('hthemes').onclick = $('hgear').onclick = () => go('edit', () => into($('opts')));
+$('hmake').onclick = () => tl ? go('edit', () => make()) : $('hplan').onclick();
+function homeTrip() { const st = trip.stops.filter(placed), t = $('htrip');
+  if (st.length < 2 || !tl) { t.innerHTML = `<button class="trip none" id="hnew">No trip yet. Tap <b style="display:inline">Plan &amp; Create</b> to add your places.</button>`; $('hnew').onclick = $('hplan').onclick; return; }
+  const k = [...trip.stops.flatMap(s => s.photos || []), ...trip.shots.map(s => s.id)].find(k => pics.has(k)), img = k ? `<img class="th" src="${pics.get(k).url}" alt="">` : '<span class="th"></span>';
+  t.innerHTML = `<button class="trip" id="hopen">${img}<span><b>${esc(trip.title.trim() || 'My trip')}</b>${tl.dates ? `<small>📅 ${esc(tl.dates)}</small>` : ''}<small>📍 ${esc(st[0].name)} → ${esc(st.at(-1).name)}</small></span><span class="pl" aria-label="Play"><svg viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></svg></span></button>`;
+  $('hopen').onclick = () => go('edit', () => { now = 0; play.used = 1; play(); }); }
 
 /* ---------- export ---------- */
 let retry = false;
