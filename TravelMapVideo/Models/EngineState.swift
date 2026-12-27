@@ -28,7 +28,7 @@ struct EngineState: Codable, Equatable {
         var err: String
         /// The day shown for the place ("yyyy-mm-dd"), possibly worked out from photos.
         var date: String
-        /// True when the date comes from photos rather than being set by hand.
+        /// True when the date was worked out (from photo times or a recording) rather than set by hand.
         var auto: Bool
     }
 

@@ -235,7 +235,8 @@ struct StopRow: View {
                 day = info.flatMap { TripFormat.localDay(fromISO: $0.date) } ?? Date()
             } label: {
                 if let info, info.auto, let d = TripFormat.localDay(fromISO: info.date) {
-                    Label("\(d.formatted(date: .abbreviated, time: .omitted)) (from photos)", systemImage: "calendar")
+                    // Worked out from photo times or from a recorded journey, so not "from photos" alone.
+                    Label("\(d.formatted(date: .abbreviated, time: .omitted)) (automatic)", systemImage: "calendar")
                 } else {
                     Label("Add date (optional)", systemImage: "calendar.badge.plus")
                 }
