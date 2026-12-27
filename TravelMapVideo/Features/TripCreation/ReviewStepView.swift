@@ -99,24 +99,27 @@ struct ReviewStepView: View {
     }
 }
 
-/// The renderer's surface with a floating glass play bar. `height` is the share of the screen it takes.
+/// The renderer's surface with a glass play bar just below it. `height` is the share of the screen it takes.
+/// The bar sits under the map, not over it: glass cannot sample the web view's WebGL layer (it showed a grey box)
+/// and it hid the video's bottom captions.
 struct PreviewStage: View {
     var height: CGFloat
     var showsControls = true
     @Environment(RenderEngine.self) private var engine
 
     var body: some View {
-        ZStack(alignment: .bottom) {
+        VStack(spacing: Spacing.xs) {
             EngineSurface()
                 .accessibilityLabel("Animated map of your trip")
                 .accessibilityAddTraits(.isImage)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             if showsControls && engine.state.ready && engine.export == .idle {
-                PlaybackBar().padding(.horizontal, Spacing.m).padding(.bottom, Spacing.s)
+                PlaybackBar().padding(.horizontal, Spacing.m)
             }
         }
+        .padding(.bottom, Spacing.xs)
         .containerRelativeFrame(.vertical) { length, _ in length * height }
         .frame(maxWidth: .infinity)
-        .background(Color.black.opacity(0.04))
     }
 }
 
