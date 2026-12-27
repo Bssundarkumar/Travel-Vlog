@@ -11,20 +11,17 @@ struct VideoStepView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ZStack(alignment: .bottom) {
-                PreviewStage(height: 0.5, showsControls: !engine.export.isRendering && engine.export != .finished)
-                if case .rendering(let progress, let stage) = engine.export {
-                    ExportProgressPanel(progress: progress, stage: stage) {
-                        Task { await engine.cancelVideo() }
-                    }
-                    .padding(Spacing.m)
-                }
-            }
+            PreviewStage(height: 0.5, showsControls: !engine.export.isRendering && engine.export != .finished)
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.l) {
                     switch engine.export {
                     case .finished: finished
-                    case .rendering: renderingNote
+                    case .rendering(let progress, let stage):
+                        // Below the preview, not over it: glass cannot sample the web view and showed a grey box.
+                        ExportProgressPanel(progress: progress, stage: stage) {
+                            Task { await engine.cancelVideo() }
+                        }
+                        renderingNote
                     case .failed(let text): failed(text); setup
                     case .idle: setup
                     }

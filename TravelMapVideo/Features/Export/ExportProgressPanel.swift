@@ -11,11 +11,12 @@ struct ExportProgressPanel: View {
 
     var body: some View {
         VStack(spacing: Spacing.s) {
-            Text("Making your video").font(.headline)
+            Text("Making your video").font(.headline).accessibilityAddTraits(.isHeader)
             Text("\(percent)%")
                 .font(.system(.largeTitle, design: .rounded).weight(.semibold))
                 .monospacedDigit()
                 .contentTransition(.numericText())
+                .accessibilityLabel("\(percent) percent done")
             ProgressView(value: progress)
                 .tint(AppColors.accent)
                 .accessibilityHidden(true)
@@ -32,8 +33,7 @@ struct ExportProgressPanel: View {
         .padding(Spacing.l)
         .frame(maxWidth: 420)
         .glassSurface(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        // Children stay separate, so VoiceOver can reach Cancel (a label on the group hid it).
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Making your video, \(percent) percent")
-        .accessibilityValue(stage)
     }
 }
