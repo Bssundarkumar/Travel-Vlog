@@ -269,10 +269,13 @@ final class RenderEngine {
         let body = "const r = await \(expression); return r === undefined ? null : r;"
         return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Any?, Error>) in
             let once = Once(continuation)
-            webView.callAsyncJavaScript(body, arguments: arguments, in: nil, in: .page) { result in
-                switch result {
-                case .success(let value): once.resume(.success(value is NSNull ? nil : value))
-                case .failure(let error): once.resume(.failure(EngineError.script(Self.reason(error))))
+            // The Objective-C form, not the Swift overlay's Result form: on the iOS 26 SDK the overlay lives in
+            // libswiftWebKit.dylib, which iOS 17 and 18 do not have, so the app would not launch there.
+            webView.__callAsyncJavaScript(body, arguments: arguments, inFrame: nil, in: .page) { value, error in
+                if let error {
+                    once.resume(.failure(EngineError.script(Self.reason(error))))
+                } else {
+                    once.resume(.success(value is NSNull ? nil : value))
                 }
             }
             if let timeout {
