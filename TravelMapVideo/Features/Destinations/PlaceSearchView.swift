@@ -61,6 +61,7 @@ struct PlaceSearchView: View {
             }
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Town, address or link")
             .autocorrectionDisabled()
+            .modifier(FocusSearchOnAppear())
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -90,6 +91,26 @@ struct PlaceSearchView: View {
             guard !Task.isCancelled else { return }
             results = []
             problem = error.localizedDescription
+        }
+    }
+}
+
+/// Puts the cursor in the search field when the sheet opens, so typing can start at once. iOS 18 and newer;
+/// on iOS 17 the field is tapped first, as before.
+private struct FocusSearchOnAppear: ViewModifier {
+    @FocusState private var focused: Bool
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content
+                .searchFocused($focused)
+                .task {
+                    // Wait for the sheet to finish appearing, or the focus is dropped.
+                    try? await Task.sleep(for: .milliseconds(450))
+                    focused = true
+                }
+        } else {
+            content
         }
     }
 }
