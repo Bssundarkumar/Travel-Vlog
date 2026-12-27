@@ -36,13 +36,16 @@ struct RootView: View {
         }
     }
 
-    @ViewBuilder
+    /// Pushed screens hide the tab bar so their own bottom buttons and content are not covered.
     private func destination(_ route: AppRoute) -> some View {
-        switch route {
-        case .editor(let id, let step): TripEditorView(tripID: id, step: step)
-        case .buildFromPhotos(let id): BuildFromPhotosView(tripID: id)
-        case .recording: RecordingView()
+        Group {
+            switch route {
+            case .editor(let id, let step): TripEditorView(tripID: id, step: step)
+            case .buildFromPhotos(let id): BuildFromPhotosView(tripID: id)
+            case .recording: RecordingView()
+            }
         }
+        .toolbar(.hidden, for: .tabBar)
     }
 
     private func setUp() async {
