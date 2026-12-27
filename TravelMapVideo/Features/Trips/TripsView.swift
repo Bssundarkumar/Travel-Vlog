@@ -37,6 +37,7 @@ struct TripsView: View {
                                 Button("Open", systemImage: "square.and.pencil") { open(trip) }
                                 Button("Duplicate", systemImage: "plus.square.on.square") { store.duplicate(trip.id) }
                                 Button("Delete", systemImage: "trash", role: .destructive) { pendingDelete = trip }
+                                    .tint(.red)
                             }
                             .swipeActions {
                                 Button("Delete", systemImage: "trash", role: .destructive) { pendingDelete = trip }
@@ -65,9 +66,10 @@ struct TripsView: View {
                 }
             }
         }
-        .confirmationDialog("Delete \u{201C}\(pendingDelete?.doc.displayTitle ?? "")\u{201D}?",
-                            isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
-                            titleVisibility: .visible, presenting: pendingDelete) { trip in
+        // An alert, not a confirmation dialog: on iOS 26 the dialog became a popover pointing at the wrong row.
+        .alert("Delete \u{201C}\(pendingDelete?.doc.displayTitle ?? "")\u{201D}?",
+               isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
+               presenting: pendingDelete) { trip in
             Button("Delete Trip", role: .destructive) { delete(trip) }
             Button("Cancel", role: .cancel) {}
         } message: { _ in

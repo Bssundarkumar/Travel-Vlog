@@ -62,8 +62,9 @@ struct JourneyStepView: View {
         .sheet(item: $searching) { ref in
             PlaceSearchView(title: role(ref.index)) { place in choose(place, at: ref.index) }
         }
-        .confirmationDialog("Remove \(name(pendingDelete?.index))?", isPresented: present($pendingDelete), titleVisibility: .visible,
-                            presenting: pendingDelete) { ref in
+        // An alert, not a confirmation dialog: on iOS 26 the dialog became a popover pointing at the wrong row.
+        .alert("Remove \(name(pendingDelete?.index))?", isPresented: present($pendingDelete),
+               presenting: pendingDelete) { ref in
             Button("Remove Place", role: .destructive) { doc.removeStop(at: ref.index) }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
