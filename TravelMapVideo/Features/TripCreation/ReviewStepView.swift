@@ -130,7 +130,9 @@ struct PlaybackBar: View {
 
     var body: some View {
         let p = engine.playback
-        let duration = max(p.duration, engine.state.dur)
+        // The page's state has the current trip's length; the playback event can still carry the previous trip's
+        // until the next tick, and max() kept that stale, longer time (0:23 shown for a 0:15 video).
+        let duration = engine.state.dur > 0 ? engine.state.dur : p.duration
         GlassGroup {
             HStack(spacing: Spacing.s) {
                 Button {
