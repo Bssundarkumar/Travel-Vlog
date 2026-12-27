@@ -211,6 +211,14 @@ async function landmark(s) {
   try { const bytes = Uint8Array.from(atob(r.data), ch => ch.charCodeAt(0)), c = await picture(new Blob([bytes], { type: 'image/jpeg' })), id = crypto.randomUUID?.() || Date.now() + '-' + Math.random(), b = await new Promise(y => c.toBlob(y, 'image/jpeg', .9)); if (!b) return;
     trip.credits = { ...trip.credits, [id]: r.credit }; hold(id, b, c); idb('readwrite', o => o.put(b, id)); s.photos = [id]; list(); changed(); note(`Added a photo of ${s.name} from Wikipedia. Remove it if you like.`); } catch {}
 }
+// A street-level picture of a place from Apple Look Around, added to its photos when asked. Look Around covers
+// only some cities; the answer says why nothing was added.
+async function streetView(s) {
+  if (!window.nativeLookAround) return 'Street view needs the iPhone app.'; if ((s.photos?.length || 0) >= MAX) return `${s.name} already has ${MAX} photos.`;
+  let r; try { r = await window.nativeLookAround(s); } catch { return 'Street view didn\'t load. Check your connection.'; } if (!r?.data) return `There is no street view at ${s.name}.`; if (!trip.stops.includes(s) || (s.photos?.length || 0) >= MAX) return '';
+  const bytes = Uint8Array.from(atob(r.data), ch => ch.charCodeAt(0)), c = await picture(new Blob([bytes], { type: 'image/jpeg' })), id = crypto.randomUUID?.() || Date.now() + '-' + Math.random(), b = await new Promise(y => c.toBlob(y, 'image/jpeg', .9)); if (!b) return 'Street view didn\'t load.';
+  trip.credits = { ...trip.credits, [id]: r.credit }; hold(id, b, c); await idb('readwrite', o => o.put(b, id)); s.photos = [...(s.photos || []), id]; list(); changed(); return '';
+}
 const L = $('list');
 L.addEventListener('input', e => { const b = e.target.closest('.stop'); if (!b || e.target.closest('.when')) return; const i = +b.dataset.i, s = trip.stops[i], v = e.target.value;
   if (e.target.dataset.rename) { s.name = v; return changed(); }
@@ -242,7 +250,11 @@ $('opts').addEventListener('change', e => { const k = e.target.name; if (k) { tr
 /* ---------- routes and timeline ---------- */
 const cache = new Map();
 const tkey = (a, b) => [a.lat, a.lng, b.lat, b.lng].map(x => (+x).toFixed(5)).join(); // a recorded journey belongs to exactly these two pins
-const routed = (a, b, mode) => { const tr = trip.tracks?.[tkey(a, b)]; if (tr) return Promise.resolve({ path: tr.path, km: tr.km, hours: tr.h }); const k = [a.lat, a.lng, b.lat, b.lng, mode].join(); if (!cache.has(k)) cache.set(k, ask({ a, b, mode }).catch(e => { cache.delete(k); throw e; })); return cache.get(k); };
+// Within a town or a region, the bundled roads (major roads only) are too coarse, so the iPhone app asks Apple Maps for the
+// street-by-street route when there is a connection; otherwise, and for longer journeys, the bundled roads are used.
+const STREET = { car: 'drive', bus: 'drive', bike: 'drive', scooter: 'drive', cycle: 'walk', walk: 'walk' };
+const street = (a, b, mode) => { const how = STREET[mode], d = KM(a.lng, a.lat, b.lng, b.lat); if (!window.nativeRoute || !how || d > (how === 'walk' ? 40 : 150) || d < .05 || navigator.onLine === false) return Promise.resolve(null); return window.nativeRoute({ a, b, how }).then(r => r?.path?.length >= 4 ? { path: r.path, km: r.km || 0, note: '' } : null, () => null); };
+const routed = (a, b, mode) => { const tr = trip.tracks?.[tkey(a, b)]; if (tr) return Promise.resolve({ path: tr.path, km: tr.km, hours: tr.h }); const k = [a.lat, a.lng, b.lat, b.lng, mode].join(); if (!cache.has(k)) cache.set(k, street(a, b, mode).then(r => r || ask({ a, b, mode })).catch(e => { cache.delete(k); throw e; })); return cache.get(k); };
 const drop = () => { tl = null; $('export').disabled = true; $('sum').textContent = 'Add your places'; tray(); ping(); };
 async function changed(first) {
   store(); const v = ++version, st = trip.stops; $('export').disabled = true; if (st.some(s => !placed(s))) { routes = []; drop(); $('sum').textContent = st.filter(placed).length < 2 ? 'Add at least two places' : 'One place still needs a match'; return hints(); }
@@ -419,6 +431,7 @@ window.TV = {
     let addr = []; if (window.nativePlaces && q.length >= 4 && (looksLikeAddress(q) || !towns.length)) try { addr = ((await window.nativePlaces(q)) || []).filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lng)).map(p => ({ ...p, pin: true })); } catch {}
     return (looksLikeAddress(q) ? [...addr, ...towns] : [...towns, ...addr]).slice(0, 8).map(p => ({ name: p.name, area: p.area || '', cc: p.cc || '', country: p.country || '', lat: p.lat, lng: p.lng, poi: !!p.poi, sub: where(p) })); },
   async landmark(i) { const s = trip.stops[i]; if (s && placed(s)) await landmark(s); return null; },
+  async streetView(i) { const s = trip.stops[i]; if (!s || !placed(s)) throw Error('Choose this place first.'); const why = await streetView(s); if (why) throw Error(why); return state(); },
   thumbs(ids) { const o = {}; for (const id of ids || []) { const p = pics.get(id); if (p) o[id] = p.url; } return o; },
   async addStopPhotos(i) { const s = trip.stops[i]; if (!s || !placed(s)) throw Error('Choose this place first.'); photoFor = i; await watch($('f' + i), () => pickInto('files', MAX - (s.photos?.length || 0))); return state(); },
   async addTripPhotos() { await watch($('trip-add'), () => pickInto('tripfiles', Math.max(0, 30 - trip.shots.length))); return state(); },

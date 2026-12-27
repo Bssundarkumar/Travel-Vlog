@@ -10,6 +10,7 @@
 		A10000000000000000000032 /* BundledFiles.swift */ = {isa = PBXBuildFile; fileRef = A10000000000000000000012 /* BundledFiles.swift */; };
 		A10000000000000000000033 /* NativeBridge.swift */ = {isa = PBXBuildFile; fileRef = A10000000000000000000013 /* NativeBridge.swift */; };
 		A10000000000000000000099 /* Landmark.swift */ = {isa = PBXBuildFile; fileRef = A10000000000000000000098 /* Landmark.swift */; };
+		A100000000000000000000C1 /* MapDetail.swift */ = {isa = PBXBuildFile; fileRef = A100000000000000000000C0 /* MapDetail.swift */; };
 		A100000000000000000000A1 /* Recorder.swift */ = {isa = PBXBuildFile; fileRef = A100000000000000000000A0 /* Recorder.swift */; };
 		A100000000000000000000B1 /* Picker.swift */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B0 /* Picker.swift */; };
 		B100000000000000000C0002 /* AppRouter.swift */ = {isa = PBXBuildFile; fileRef = B100000000000000000C0001 /* AppRouter.swift */; };
@@ -56,6 +57,7 @@
 		A10000000000000000000012 /* BundledFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BundledFiles.swift; sourceTree = "<group>"; };
 		A10000000000000000000013 /* NativeBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeBridge.swift; sourceTree = "<group>"; };
 		A10000000000000000000098 /* Landmark.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Landmark.swift; sourceTree = "<group>"; };
+		A100000000000000000000C0 /* MapDetail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapDetail.swift; sourceTree = "<group>"; };
 		A100000000000000000000A0 /* Recorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Recorder.swift; sourceTree = "<group>"; };
 		A100000000000000000000B0 /* Picker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Picker.swift; sourceTree = "<group>"; };
 		B100000000000000000C0001 /* AppRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppRouter.swift; sourceTree = "<group>"; };
@@ -126,6 +128,7 @@
 				A10000000000000000000012 /* BundledFiles.swift */,
 				A10000000000000000000013 /* NativeBridge.swift */,
 				A10000000000000000000098 /* Landmark.swift */,
+				A100000000000000000000C0 /* MapDetail.swift */,
 				A100000000000000000000A0 /* Recorder.swift */,
 				A100000000000000000000B0 /* Picker.swift */,
 				A100000000000000000000A2 /* Info.plist */,
@@ -362,6 +365,7 @@
 				A10000000000000000000032 /* BundledFiles.swift */,
 				A10000000000000000000033 /* NativeBridge.swift */,
 				A10000000000000000000099 /* Landmark.swift */,
+				A100000000000000000000C1 /* MapDetail.swift */,
 				A100000000000000000000A1 /* Recorder.swift */,
 				A100000000000000000000B1 /* Picker.swift */,
 				B100000000000000000C0002 /* AppRouter.swift */,

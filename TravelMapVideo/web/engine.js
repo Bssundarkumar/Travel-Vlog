@@ -48,9 +48,16 @@ const Engine = (() => {
   /* ---------- satellite tiles ---------- */
   const tiles = new Map(), GAIN = 1.22; let have = null, tick = 0;
   const ready = fetch('data/tiles.json').then(r => r.json()).then(a => { have = new Map(a); });
-  const mat = tex => new T.ShaderMaterial({ uniforms: { m: { value: tex }, g: { value: GAIN }, a: { value: 1 }, ...TONE }, transparent: true, depthTest: false, depthWrite: false, vertexShader: 'varying vec2 u;void main(){u=vec2(uv.x,1.-uv.y);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec2 u;uniform sampler2D m;uniform float g,a;' + GRADE + 'void main(){vec3 c=texture2D(m,u).rgb;gl_FragColor=vec4(grade(1.-exp(-c*c*g*1.25-c*g*.62)),a);}' });
+  const mat = (tex, raw) => new T.ShaderMaterial({ uniforms: { m: { value: tex }, g: { value: GAIN }, a: { value: 1 }, r: { value: raw ? 1 : 0 }, ...TONE }, transparent: true, depthTest: false, depthWrite: false, vertexShader: 'varying vec2 u;void main(){u=vec2(uv.x,1.-uv.y);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec2 u;uniform sampler2D m;uniform float g,a,r;' + GRADE + 'void main(){vec3 c=texture2D(m,u).rgb;gl_FragColor=vec4(grade(r>.5?c:1.-exp(-c*c*g*1.25-c*g*.62)),a);}' });
   const packs = new Map(); // tiles travel in small JSON packs: [[key, base64 webp], ...]
+  // Closer than level 5 the bundled map runs out. In the iPhone app, Apple Maps satellite tiles (levels 6 to DZ) are
+  // fetched on demand when there is a connection; a tile that can't be had is left out for the session and the level
+  // below stands in for it, so the map is never empty and an export never waits on it.
+  const DZ = 17, dead = new Set(), detail = () => !!window.nativeTile && navigator.onLine !== false;
+  const avail = (a, X, Y) => a <= 5 ? have.has(`${a}_${X}_${Y}`) : detail() && !dead.has(`${a}_${X}_${Y}`);
+  let used = false, apple = false; // whether this frame, and this trip so far, drew an Apple Maps tile, for the credits
   async function pack(key) {
+    if (+key.split('_')[0] > 5) { const [z, x, y] = key.split('_').map(Number); let b = await window.nativeTile(z, x, y).catch(() => null); if (!b) { await new Promise(r => setTimeout(r, 600)); b = await window.nativeTile(z, x, y); } if (!b) throw Error('no tile'); return new Blob([Uint8Array.from(atob(b), c => c.charCodeAt(0))], { type: 'image/jpeg' }); }
     const n = have.get(key);
     if (!packs.has(n)) packs.set(n, fetch(`t/${n}.json`).then(r => { if (!r.ok) throw Error(r.status); return r.json(); }).then(a => new Map(a.map(([k, b]) => [k, new Blob([Uint8Array.from(atob(b), c => c.charCodeAt(0))], { type: 'image/webp' })]))).catch(e => { packs.delete(n); throw e; }));
     return (await packs.get(n)).get(key);
@@ -60,30 +67,31 @@ const Engine = (() => {
     t = { used: ++tick, ok: false }; tiles.set(key, t);
     t.wait = pack(key).then(b => createImageBitmap(b)).then(im => {
       const x = new T.Texture(im); x.flipY = false; x.anisotropy = 8; x.minFilter = T.LinearMipmapLinearFilter; x.needsUpdate = true; x.onUpdate = () => { im.close(); x.onUpdate = null; };
-      t.tex = x; t.mesh = new T.Mesh(quad, mat(x)); t.mesh.frustumCulled = false; t.ok = true; api.onload?.();
-    }).catch(() => { t.fail = (t.fail || 0) + 1; setTimeout(() => tiles.get(key) === t && tiles.delete(key), 1500 * t.fail); });
+      t.tex = x; t.mesh = new T.Mesh(quad, mat(x, +key.split('_')[0] > 5)); t.mesh.frustumCulled = false; t.ok = true; api.onload?.();
+    }).catch(() => { if (+key.split('_')[0] > 5) { dead.add(key); tiles.delete(key); api.onload?.(); return; } t.fail = (t.fail || 0) + 1; setTimeout(() => tiles.get(key) === t && tiles.delete(key), 1500 * t.fail); });
     return t;
   }
   function trim(keep) {
-    if (tiles.size <= 22) return;
-    for (const [k, t] of [...tiles].filter(([k, t]) => t.ok && !keep.has(k) && !/^[01]_/.test(k)).sort((a, b) => a[1].used - b[1].used).slice(0, tiles.size - 22)) { t.tex.dispose(); t.mesh.material.dispose(); tiles.delete(k); }
+    const N = detail() ? 48 : 22; if (tiles.size <= N) return;
+    for (const [k, t] of [...tiles].filter(([k, t]) => t.ok && !keep.has(k) && !/^[01]_/.test(k)).sort((a, b) => a[1].used - b[1].used).slice(0, tiles.size - N)) { t.tex.dispose(); t.mesh.material.dispose(); tiles.delete(k); }
   }
   function ground(c, sx, sy) { const s = Math.sin(c.p), k = Math.cos(c.p), Y = sy * D / Math.max(.05, D * k - sy * s); return [c.x + sx * (D + Y * s) / D * c.W, c.y - Y * c.W]; }
   function needed(c, w) {
     const top = FH / FW / 2, q = [ground(c, -.5, top), ground(c, .5, top), ground(c, -.5, -top), ground(c, .5, -top)];
     const x0 = Math.min(...q.map(a => a[0])), x1 = Math.max(...q.map(a => a[0])), y0 = Math.min(...q.map(a => a[1])), y1 = Math.max(...q.map(a => a[1]));
-    const lv = Math.log2(w / c.W / 2048 * .72), K = cl(Math.ceil(lv), 0, 5), list = new Map(); // the sharper level fades in over the one below
+    // bundled tiles are 2048 px; detail tiles are 512 px, so they are two levels further in for the same sharpness
+    const L5 = Math.log2(w / c.W / 2048 * .72), lv = L5 > 5 && detail() ? Math.max(5, Math.log2(w / c.W / 512 * .72)) : L5, K = cl(Math.ceil(lv), 0, detail() ? DZ : 5), list = new Map(); // the sharper level fades in over the one below
     list.K = K; list.a = K ? ss(0, .4, lv - K + 1) : 1;
-    for (const k of new Set([0, Math.max(0, K - 1), K])) { const n = 2 ** k;
+    for (const k of new Set([0, Math.min(5, K), Math.max(0, K - 1), K])) { const n = 2 ** k;
       for (let y = Math.max(0, Math.floor(y0 * n)); y <= Math.min(n - 1, Math.floor(y1 * n)); y++) for (let x = Math.floor(x0 * n); x <= Math.floor(x1 * n); x++) {
-        let a = k, X = x, Y = y; while (a > 3 && !have.has(`${a}_${((X % 2 ** a) + 2 ** a) % 2 ** a}_${Y}`)) { a--; X = Math.floor(X / 2); Y >>= 1; }
+        let a = k, X = x, Y = y; while (a > 3 && !avail(a, ((X % 2 ** a) + 2 ** a) % 2 ** a, Y)) { a--; X = Math.floor(X / 2); Y >>= 1; }
         const m = 2 ** a, key = `${a}_${((X % m) + m) % m}_${Y}`; list.set(key + '@' + Math.floor(X / m), { key, k: a, X, Y, n: m });
       } }
     return Object.assign([...list.values()], { K, a: list.a });
   }
   function drawMap(c, w) {
-    const L = needed(c, w); map.clear(); let miss = 0;
-    for (const { key, k, X, Y, n } of L) { const t = tile(key); if (!t.ok) { miss++; continue; }
+    const L = needed(c, w); map.clear(); let miss = 0; used = false;
+    for (const { key, k, X, Y, n } of L) { const t = tile(key); if (!t.ok) { miss++; continue; } if (k > 5) used = apple = true;
       const m = t.mesh.parent ? new T.Mesh(quad, t.mesh.material) : t.mesh; m.frustumCulled = false; m.renderOrder = k; m.material.uniforms.a.value = k === L.K ? L.a : 1; m.position.set(((X + .5) / n - c.x) / c.W, -((Y + .5) / n - c.y) / c.W, 0); m.scale.set(1.0015 / n / c.W, 1.0015 / n / c.W, 1); map.add(m); }
     mcam.position.set(0, -D * Math.sin(c.p), D * Math.cos(c.p)); mcam.up.set(0, 1, 0); mcam.lookAt(0, 0, 0);
     ren.setViewport(0, 0, gl.width, gl.height); ren.setScissorTest(false); ren.setClearColor('#0d2c52', 1); ren.clear(); ren.render(map, mcam);
@@ -132,7 +140,7 @@ gl_FragColor=vec4(o,k);}` });
     return `${a.getUTCDate()}–${f(b, { day: 'numeric', month: 'long', year: 'numeric' })}`; };
   const dayOf = (s, t0) => s.at && t0 ? `Day ${Math.floor(s.at / 864e5) - Math.floor(t0 / 864e5) + 1} · ${new Date(s.at).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })}` : '';
   function build(trip) { // {title, unit, pace, color, shape, stops:[{name,sub,lng,lat,at}], legs:[{mode,path,km,hours}]}
-    shape(trip.shape); const stops = [], legs = []; let off = 0;
+    shape(trip.shape); apple = false; const stops = [], legs = []; let off = 0;
     trip.legs.forEach((l, i) => {
       const xs = [], ys = [], ds = [0], p = l.path; let sh = i ? Math.round(legs[i - 1].xs.at(-1) - mx(p[0])) : 0;
       for (let j = 0; j < p.length; j += 2) { xs.push(mx(p[j]) + sh); ys.push(my(p[j + 1])); if (j) ds.push(ds.at(-1) + Math.hypot(xs.at(-1) - xs.at(-2), ys.at(-1) - ys.at(-2))); }
@@ -143,7 +151,7 @@ gl_FragColor=vec4(o,k);}` });
     legs.forEach(l => { l.shots = (l.shots || []).map(s => { let x = mx(s.lng), y = my(s.lat), b = 1e9, d = 0; x += Math.round((l.xs[l.xs.length >> 1] - x)); for (let j = 1; j < l.xs.length; j++) { const ax = l.xs[j - 1], ay = l.ys[j - 1], ux = l.xs[j] - ax, uy = l.ys[j] - ay, L = ux * ux + uy * uy, k = L ? cl(((x - ax) * ux + (y - ay) * uy) / L) : 0, q = Math.hypot(ax + k * ux - x, ay + k * uy - y); if (q < b) { b = q; d = l.ds[j - 1] + k * Math.sqrt(L); } } return { ...s, x, y, d }; }).sort((a, b) => a.d - b.d); });
     trip.stops.forEach((s, i) => { const l = legs[Math.max(0, i - 1)], e = i ? l.xs.length - 1 : 0; stops.push({ ...s, x: legs.length ? l.xs[e] : mx(s.lng), y: legs.length ? l.ys[e] : my(s.lat) }); });
     const fit = (x0, x1, y0, y1, a, b) => Math.max((x1 - x0) * a, (y1 - y0) * b * FW / FH);
-    const minW = y => 190 / 40075 * Math.cosh(Math.PI * (1 - 2 * y)); // about 190 km across
+    const near = detail(), minW = y => (near ? 2.4 : 190) / 40075 * Math.cosh(Math.PI * (1 - 2 * y)); // about 190 km across; with Apple Maps detail, close enough to see the streets of a town
     stops.forEach((s, i) => { const n = [legs[i - 1], legs[i]].filter(Boolean).map(l => fit(l.x0, l.x1, l.y0, l.y1, 1, 1)); s.W = cl(.55 * Math.min(...n), minW(s.y), .035); });
     legs.forEach((l, i) => { l.W = cl(fit(l.x0, l.x1, l.y0, l.y1, 1.25, 1.5), Math.max(stops[i].W, stops[i + 1].W), .8); l.lift = l.mode === 'plane' ? .16 * l.len : 0; });
     const X0 = Math.min(...legs.map(l => l.x0)), X1 = Math.max(...legs.map(l => l.x1)), Y0 = Math.min(...legs.map(l => l.y0)), Y1 = Math.max(...legs.map(l => l.y1));
@@ -287,7 +295,7 @@ gl_FragColor=vec4(o,k);}` });
     const n = tl.km * ss(.38, .66, u); fitText(g, dist(tl, tl.km), 700, 220, 960); g.fillText(dist(tl, n), 0, Y(1460));
     const pl = (n, a, b = a + 's') => `${n} ${n === 1 ? a : b}`, places = new Set(tl.stops.map(s => s.name)).size, bits = [pl(places, 'place'), pl(tl.legs.length, 'journey')]; if (tl.countries > 1) bits.splice(1, 0, pl(tl.countries, 'country', 'countries')); g.font = F(500, 58); g.fillText(bits.join('   ·   '), 0, Y(1552));
     const line = [tl.dates, tl.stats?.line].filter(Boolean).join('   ·   '); if (line) { g.globalAlpha = k * ss(.5, .62, u); fitText(g, line, 500, 42, 960, 26); g.fillText(line, 0, Y(1628)); g.globalAlpha = k; }
-    g.font = F(500, 32); g.fillStyle = 'rgba(255,255,255,.75)'; g.fillText('Satellite map: NASA Earth Observatory, Blue Marble', 0, Y(1720)); g.restore();
+    g.font = F(500, 32); g.fillStyle = 'rgba(255,255,255,.75)'; g.fillText(apple ? 'Satellite map: NASA Earth Observatory, Blue Marble; Apple Maps' : 'Satellite map: NASA Earth Observatory, Blue Marble', 0, Y(1720)); g.restore();
   }
 
 
@@ -318,9 +326,12 @@ gl_FragColor=vec4(o,k);}` });
       if (leg) hud(g, tl, tl.legs[p.i], p, u, d); else if (tl.stops[p.i].pics?.length) photos(g, c, tl.stops[p.i], t - p.a, p.b - p.a, tl.PH); }
     if (p.type === 'intro' && G < .5) { const s = shown[0]; s.q = project(c, s.x, s.y); pin(g, s.q, tl.color, 15 * (1 - G * 2)); plate(g, s.q, s, s.k, tl.color); }
     if (p.type === 'outro') { names(g, c, shown, tl, 42, u > .3 ? [[0, yb(1150), FW, FH]] : [], t); const s = shown.at(-1); if (s.k > .01 && s.q) plate(g, s.q, s, s.k, tl.color); endCard(g, tl, u); }
-    finish(g);
+    finish(g); if (used && G < 1) mapCredit(g);
     return miss;
   }
+  function mapCredit(g) { // Apple Maps imagery is credited while it is on screen
+    g.save(); g.font = `600 ${Math.round(22 * Z)}px Barlow, system-ui, sans-serif`; g.textAlign = 'right'; g.textBaseline = 'bottom'; g.fillStyle = 'rgba(255,255,255,.78)'; g.shadowColor = 'rgba(0,0,0,.6)'; g.shadowBlur = 6;
+    g.fillText('Map: Apple Maps', FW - 40 * Z, FH - (ST.bars || 0) * Z - 34 * Z); g.restore(); }
   let grain = null;
   function finish(g) { // the look's finish over everything: vignette, paper grain, postcard border, cinema bars
     if (ST.vignette) { const v = g.createRadialGradient(FW / 2, FH / 2, FH * .3, FW / 2, FH / 2, FH * .72); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, `rgba(${ST.paper ? '60,34,10' : '0,0,0'},${ST.vignette})`); g.fillStyle = v; g.fillRect(0, 0, FW, FH); }
@@ -349,6 +360,6 @@ gl_FragColor=vec4(o,k);}` });
       await Promise.race([Promise.all(wait), new Promise(r => setTimeout(r, 1000))]); if (n) await new Promise(r => setTimeout(r, 120));
     }
   }
-  async function warm(tl, t, w, span = 3) { await ready; for (let s = 0; s <= span; s += 1) if (t + s < tl.dur) { const { cam: c, p } = state(tl, t + s); soon(tl, p, t + s).forEach(p => p.get() || p.load()); if (c.globe && c.W > .04) GK.forEach(tile); if (globeA(c) < 1) needed(c, w).slice(0, 16).forEach(l => tile(l.key)); } }
+  async function warm(tl, t, w, span = 3) { await ready; for (let s = 0; s <= span; s += 1) if (t + s < tl.dur) { const { cam: c, p } = state(tl, t + s); soon(tl, p, t + s).forEach(p => p.get() || p.load()); if (c.globe && c.W > .04) GK.forEach(tile); if (globeA(c) < 1) needed(c, w).sort((a, b) => b.k - a.k).slice(0, 24).forEach(l => tile(l.key)); } }
   const api = { get FW() { return FW; }, get FH() { return FH; }, SHAPES: Object.keys(SHAPES), shape, size, build, draw, settle, warm, ready, dist, pick, unproject, STYLES: Object.keys(STYLES), onload: null, onlost: null, get lost() { return lost; } }; return api;
 })();
