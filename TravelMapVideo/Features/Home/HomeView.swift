@@ -60,7 +60,10 @@ struct HomeView: View {
             Image("Hero")
                 .resizable()
                 .scaledToFill()
-                .overlay(LinearGradient(colors: [.clear, .black.opacity(0.6)], startPoint: .center, endPoint: .bottom))
+                // At accessibility sizes the text grows up into the bright sky, so the shade covers the whole picture.
+                .overlay(typeSize.isAccessibilitySize
+                         ? LinearGradient(colors: [.black.opacity(0.45), .black.opacity(0.7)], startPoint: .top, endPoint: .bottom)
+                         : LinearGradient(colors: [.clear, .black.opacity(0.6)], startPoint: .center, endPoint: .bottom))
                 .accessibilityHidden(true)
         }
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))

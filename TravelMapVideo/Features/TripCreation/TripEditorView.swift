@@ -10,6 +10,7 @@ struct TripEditorView: View {
     @Environment(RenderEngine.self) private var engine
     @Environment(AppRouter.self) private var router
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(tripID: UUID, step: EditorStep) {
         self.tripID = tripID
@@ -106,25 +107,33 @@ struct TripEditorView: View {
     }
 
     private var bottomBar: some View {
-        HStack(spacing: Spacing.s) {
+        // Side by side normally; at accessibility text sizes Next sits above a full-width Back, so neither
+        // label breaks in the middle of a word.
+        let large = typeSize.isAccessibilitySize
+        let layout = large ? AnyLayout(VStackLayout(spacing: Spacing.xs)) : AnyLayout(HStackLayout(spacing: Spacing.s))
+        return layout {
+            if large, let next = step.next { nextButton(next) }
             if let previous = step.previous {
                 Button { go(previous) } label: {
-                    Label("Back", systemImage: "chevron.left").frame(minHeight: Spacing.touch)
+                    Label("Back", systemImage: "chevron.left")
+                        .frame(maxWidth: large ? .infinity : nil, minHeight: Spacing.touch)
                 }
                 .secondaryActionStyle()
                 .accessibilityLabel("Back to \(previous.title)")
             }
-            if let next = step.next {
-                Button { go(next) } label: {
-                    Text("Next: \(next.title)").frame(maxWidth: .infinity, minHeight: Spacing.touch)
-                }
-                .primaryActionStyle()
-                .disabled(!canLeave(to: next))
-            }
+            if !large, let next = step.next { nextButton(next) }
         }
         .padding(.horizontal, Spacing.m)
         .padding(.vertical, Spacing.xs)
         .legacyBarBackground()
+    }
+
+    private func nextButton(_ next: EditorStep) -> some View {
+        Button { go(next) } label: {
+            Text("Next: \(next.title)").frame(maxWidth: .infinity, minHeight: Spacing.touch)
+        }
+        .primaryActionStyle()
+        .disabled(!canLeave(to: next))
     }
 
     private func canLeave(to next: EditorStep) -> Bool {
@@ -156,7 +165,7 @@ struct StepBar: View {
                                 .padding(.horizontal, Spacing.s)
                                 .frame(minHeight: Spacing.touch)
                                 .foregroundStyle(s == step ? Color.white : Color.primary)
-                                .background(s == step ? AppColors.accent : AppColors.surface, in: Capsule())
+                                .background(s == step ? AppColors.accentFill : AppColors.surface, in: Capsule())
                         }
                         .buttonStyle(.plain)
                         .id(s)

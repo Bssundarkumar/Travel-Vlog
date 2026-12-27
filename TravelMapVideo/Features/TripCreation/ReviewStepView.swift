@@ -126,6 +126,7 @@ struct PreviewStage: View {
 /// Play or pause, the position in the preview, and its time, on glass that floats over the map.
 struct PlaybackBar: View {
     @Environment(RenderEngine.self) private var engine
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var scrub: Double?
 
     var body: some View {
@@ -133,39 +134,48 @@ struct PlaybackBar: View {
         // The page's state has the current trip's length; the playback event can still carry the previous trip's
         // until the next tick, and max() kept that stale, longer time (0:23 shown for a 0:15 video).
         let duration = engine.state.dur > 0 ? engine.state.dur : p.duration
+        // At accessibility text sizes the time moves under the slider, so the slider keeps a usable width.
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 0))
+            : AnyLayout(HStackLayout(spacing: Spacing.s))
         GlassGroup {
-            HStack(spacing: Spacing.s) {
-                Button {
-                    Task {
-                        if p.playing { await engine.pause() } else { await engine.play() }
+            layout {
+                HStack(spacing: Spacing.s) {
+                    Button {
+                        Task {
+                            if p.playing { await engine.pause() } else { await engine.play() }
+                        }
+                    } label: {
+                        Image(systemName: p.playing ? "pause.fill" : "play.fill")
+                            .font(.title3)
+                            .frame(width: Spacing.touch, height: Spacing.touch)
+                            .contentShape(Circle())
                     }
-                } label: {
-                    Image(systemName: p.playing ? "pause.fill" : "play.fill")
-                        .font(.title3)
-                        .frame(width: Spacing.touch, height: Spacing.touch)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(p.playing ? "Pause preview" : "Play preview")
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(p.playing ? "Pause preview" : "Play preview")
 
-                Slider(value: Binding(get: { scrub ?? p.now }, set: { v in
-                    scrub = v
-                    Task { await engine.seek(to: v) }
-                }), in: 0...max(0.1, duration), onEditingChanged: { editing in
-                    if !editing { scrub = nil }
-                })
-                .disabled(duration <= 0)
-                .accessibilityLabel("Position in the preview")
-                .accessibilityValue("\(TripFormat.spokenDuration(scrub ?? p.now)) of \(TripFormat.spokenDuration(duration))")
+                    Slider(value: Binding(get: { scrub ?? p.now }, set: { v in
+                        scrub = v
+                        Task { await engine.seek(to: v) }
+                    }), in: 0...max(0.1, duration), onEditingChanged: { editing in
+                        if !editing { scrub = nil }
+                    })
+                    .disabled(duration <= 0)
+                    .accessibilityLabel("Position in the preview")
+                    .accessibilityValue("\(TripFormat.spokenDuration(scrub ?? p.now)) of \(TripFormat.spokenDuration(duration))")
+                }
 
                 Text("\(TripFormat.duration(scrub ?? p.now)) / \(TripFormat.duration(duration))")
                     .font(.footnote.monospacedDigit())
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
+                    .lineLimit(1)
+                    .padding(.trailing, typeSize.isAccessibilitySize ? Spacing.s : 0)
             }
             .padding(.horizontal, Spacing.s)
             .padding(.vertical, Spacing.xxs)
-            .glassSurface(Capsule())
+            .glassSurface(typeSize.isAccessibilitySize ? AnyShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                                                       : AnyShape(Capsule()))
         }
     }
 }
