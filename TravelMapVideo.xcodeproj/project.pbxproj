@@ -88,7 +88,7 @@
 		B100000000000000000C0037 /* JSONValue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JSONValue.swift; sourceTree = "<group>"; };
 		B100000000000000000C0039 /* TravelMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TravelMode.swift; sourceTree = "<group>"; };
 		B100000000000000000C003B /* Trip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Trip.swift; sourceTree = "<group>"; };
-		B100000000000000000C003D /* TripDoc+Editing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripDoc+Editing.swift; sourceTree = "<group>"; };
+		B100000000000000000C003D /* TripDoc+Editing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TripDoc+Editing.swift"; sourceTree = "<group>"; };
 		B100000000000000000C003F /* TripFormat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripFormat.swift; sourceTree = "<group>"; };
 		B100000000000000000C0041 /* AppSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSettings.swift; sourceTree = "<group>"; };
 		B100000000000000000C0043 /* RouteSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteSnapshot.swift; sourceTree = "<group>"; };
