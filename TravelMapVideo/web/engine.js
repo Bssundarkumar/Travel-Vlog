@@ -122,9 +122,14 @@ gl_FragColor=vec4(o,k);}` });
     let h = 0; legs.forEach(l => h += l.hours ?? (l.km / (SPEED[l.mode] || 60) + (l.mode === 'plane' ? 1.5 : 0)));
     const i = legs.reduce((a, l, j) => l.km > legs[a].km ? j : a, 0), H = h < 1 ? `${Math.max(1, Math.round(h * 60))} min` : h < 48 ? `${Math.round(h)} h` : `${Math.round(h / 24)} days`;
     const firstDay = stops.find(s => s.at)?.at, lastDay = [...stops].reverse().find(s => s.at)?.at, days = firstDay && lastDay ? Math.floor(lastDay / 864e5) - Math.floor(firstDay / 864e5) + 1 : 0;
-    return { flags: [...new Set(stops.map(s => flag(s.cc)).filter(Boolean))].join(' '), line: [days > 1 ? `${days} days` : '', `${legs.some(l => l.hours) ? '' : 'about '}${H} on the way`, legs.length > 1 ? `longest: ${stops[i].name} → ${stops[i + 1].name}` : ''].filter(Boolean).join('   ·   ') };
+    return { flags: [...new Set(stops.map(s => flag(s.cc)).filter(Boolean))].join(' '), line: [days > 1 ? `${days} days` : days === 1 ? '1 day' : '', `${legs.some(l => l.hours) ? '' : 'about '}${H} on the way`, legs.length > 1 ? `longest: ${stops[i].name} → ${stops[i + 1].name}` : ''].filter(Boolean).join('   ·   ') };
   }
   // "Day 2 · Tue 3 Jun" over a place's sign, when the trip knows when you got there (times are local wall-clock, kept as UTC)
+  const range = stops => { const t = stops.map(s => s.at).filter(Boolean); if (!t.length) return ''; const a = new Date(Math.min(...t)), b = new Date(Math.max(...t)), o = { timeZone: 'UTC' }, f = (d, x) => d.toLocaleDateString('en-GB', { ...o, ...x });
+    if (f(a, { day: 'numeric', month: 'long', year: 'numeric' }) === f(b, { day: 'numeric', month: 'long', year: 'numeric' })) return f(a, { day: 'numeric', month: 'long', year: 'numeric' });
+    if (a.getUTCFullYear() !== b.getUTCFullYear()) return `${f(a, { day: 'numeric', month: 'short', year: 'numeric' })} – ${f(b, { day: 'numeric', month: 'short', year: 'numeric' })}`;
+    if (a.getUTCMonth() !== b.getUTCMonth()) return `${f(a, { day: 'numeric', month: 'short' })} – ${f(b, { day: 'numeric', month: 'short', year: 'numeric' })}`;
+    return `${a.getUTCDate()}–${f(b, { day: 'numeric', month: 'long', year: 'numeric' })}`; };
   const dayOf = (s, t0) => s.at && t0 ? `Day ${Math.floor(s.at / 864e5) - Math.floor(t0 / 864e5) + 1} · ${new Date(s.at).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })}` : '';
   function build(trip) { // {title, unit, pace, color, shape, stops:[{name,sub,lng,lat,at}], legs:[{mode,path,km,hours}]}
     shape(trip.shape); const stops = [], legs = []; let off = 0;
@@ -153,7 +158,7 @@ gl_FragColor=vec4(o,k);}` });
     const eW = cl(Math.max((X1 - X0) * 1.5, (Y1 - Y0) * 1.45), oW * .9, 1.15), end = { x: all.x, y: all.y + eW * .27, W: eW, p: .1 };
     legs.forEach((l, i) => { const a = ph.find(p => p.type === 'leg' && p.i === i).a; l.shots.forEach(s => s.T = a + s.t); });
     const t0 = stops.find(s => s.at)?.at; if (stops.filter(s => s.at).length > 1) stops.forEach(s => s.day = dayOf(s, t0));
-    return { ...trip, stats: stats(trip, legs, stops), stops, legs, all, end, PH, SH, mem: {}, ph, dur: t, countries: cc.size, km: legs.reduce((a, l) => a + l.km, 0), arrive: stops.map((s, i) => ph.find(p => p.type === 'stop' && p.i === i).a) };
+    return { ...trip, dates: range(stops), stats: stats(trip, legs, stops), stops, legs, all, end, PH, SH, mem: {}, ph, dur: t, countries: cc.size, km: legs.reduce((a, l) => a + l.km, 0), arrive: stops.map((s, i) => ph.find(p => p.type === 'stop' && p.i === i).a) };
   }
   const ease = u => ss(.03, .97, u) * .72 + cl((u - .03) / .94) * .28;
   // The vehicle all but stops while a photo is up. This works out, per 1/60 s of video, how far the drive has got.
@@ -272,7 +277,7 @@ gl_FragColor=vec4(o,k);}` });
   function titleCard(g, tl, k) {
     if (k <= 0) return; g.save(); g.globalAlpha = k; const gr = g.createLinearGradient(0, 0, 0, yt(820)); gr.addColorStop(0, 'rgba(2,14,28,.72)'); gr.addColorStop(.6, 'rgba(2,14,28,.5)'); gr.addColorStop(1, 'rgba(2,14,28,0)'); g.fillStyle = gr; g.fillRect(0, 0, FW, yt(820)); g.translate(FW / 2, 0); g.scale(Z, Z);
     g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillStyle = '#fff'; let z = 150, L; do { g.font = F(700, z); L = lines(g, upper(tl.title), 900, 3); } while ((L.length > 2 && z > 104 || L.some(s => g.measureText(s).width > 940)) && (z -= 6) > 50);
-    const y = 372 - (L.length - 1) * z * .47; L.forEach((s, i) => g.fillText(s, 0, y + i * z * .95 + z * .3)); const a = `${tl.stops[0].name} to ${tl.stops.at(-1).name}`; g.font = F(500, 56); g.fillText(tl.stops[0].name !== tl.stops.at(-1).name && a.length < 38 ? a : `${tl.legs.length} ${tl.legs.length === 1 ? 'journey' : 'journeys'}`, 0, y + (L.length - 1) * z * .95 + z * .3 + 84); g.restore();
+    const y = 372 - (L.length - 1) * z * .47; L.forEach((s, i) => g.fillText(s, 0, y + i * z * .95 + z * .3)); const a = `${tl.stops[0].name} to ${tl.stops.at(-1).name}`; g.font = F(500, 56); g.fillText(tl.stops[0].name !== tl.stops.at(-1).name && a.length < 38 ? a : `${tl.legs.length} ${tl.legs.length === 1 ? 'journey' : 'journeys'}`, 0, y + (L.length - 1) * z * .95 + z * .3 + 84); if (tl.dates) { g.font = F(500, 44); g.globalAlpha = k * .85; g.fillText(upper(tl.dates), 0, y + (L.length - 1) * z * .95 + z * .3 + 146); } g.restore();
   }
   function endCard(g, tl, u) {
     const k = ss(.34, .48, u); if (!k) return; g.save(); g.globalAlpha = k; const top = yb(880), gr = g.createLinearGradient(0, top, 0, FH); gr.addColorStop(0, 'rgba(2,20,34,0)'); gr.addColorStop(.36, 'rgba(2,20,34,.82)'); gr.addColorStop(1, 'rgba(2,20,34,.95)'); g.fillStyle = gr; g.fillRect(0, top, FW, FH - top);
@@ -281,7 +286,7 @@ gl_FragColor=vec4(o,k);}` });
     fitText(g, upper(tl.title), 600, 74, 920, 40); g.fillText(upper(tl.title), 0, Y(1262));
     const n = tl.km * ss(.38, .66, u); fitText(g, dist(tl, tl.km), 700, 220, 960); g.fillText(dist(tl, n), 0, Y(1460));
     const pl = (n, a, b = a + 's') => `${n} ${n === 1 ? a : b}`, places = new Set(tl.stops.map(s => s.name)).size, bits = [pl(places, 'place'), pl(tl.legs.length, 'journey')]; if (tl.countries > 1) bits.splice(1, 0, pl(tl.countries, 'country', 'countries')); g.font = F(500, 58); g.fillText(bits.join('   ·   '), 0, Y(1552));
-    if (tl.stats?.line) { g.globalAlpha = k * ss(.5, .62, u); fitText(g, tl.stats.line, 500, 42, 960, 28); g.fillText(tl.stats.line, 0, Y(1628)); g.globalAlpha = k; }
+    const line = [tl.dates, tl.stats?.line].filter(Boolean).join('   ·   '); if (line) { g.globalAlpha = k * ss(.5, .62, u); fitText(g, line, 500, 42, 960, 26); g.fillText(line, 0, Y(1628)); g.globalAlpha = k; }
     g.font = F(500, 32); g.fillStyle = 'rgba(255,255,255,.75)'; g.fillText('Satellite map: NASA Earth Observatory, Blue Marble', 0, Y(1720)); g.restore();
   }
 
