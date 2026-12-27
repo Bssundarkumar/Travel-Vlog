@@ -20,7 +20,7 @@ const ask = d => new Promise((y, n) => { asks.set(++seq, [y, n]); worker.postMes
 
 /* ---------- trip ---------- */
 const S = (name, area, cc, country, lat, lng) => ({ name, area, cc, country, lat, lng });
-const sample = () => ({ title: 'Two weeks around the Med', unit: 'km', pace: 'normal', color: '#ff4b2e', sample: true, shots: [], modes: ['train', 'car', 'ship', 'plane'], stops: [S('Lisbon', '', 'PT', 'Portugal', 38.717, -9.133), S('Madrid', '', 'ES', 'Spain', 40.417, -3.703), S('Barcelona', 'Catalonia', 'ES', 'Spain', 41.389, 2.159), S('Rome', 'Lazio', 'IT', 'Italy', 41.892, 12.511), S('Athens', '', 'GR', 'Greece', 37.984, 23.728)] });
+const sample = () => ({ title: '', unit: 'km', pace: 'normal', color: '#ff4b2e', sample: false, shots: [], modes: ['car'], stops: [{ name: '' }, { name: '' }] }); // a new trip starts empty: where it starts, where it ends
 const KEY = 'travel-map-video:trip'; let trip, open = -1, routes = [], tl = null, now = 0, playing = false, locked = false, version = 0;
 const num = (x, m) => Number.isFinite(x) && Math.abs(x) <= m, str = (x, n = 80) => typeof x === 'string' ? x.slice(0, n) : '';
 const clean = t => ({ title: str(t.title, 60), unit: t.unit === 'mi' ? 'mi' : 'km', pace: ['quick', 'slow'].includes(t.pace) ? t.pace : 'normal', color: COLORS.some(c => c[0] === t.color) ? t.color : COLORS[0][0], sample: !!t.sample, built: !!t.built, recorded: !!t.recorded, shots: (Array.isArray(t.shots) ? t.shots : []).filter(s => typeof s?.id === 'string').slice(0, 30).map(s => ({ id: s.id, ...(num(s.at, 1e14) ? { at: s.at } : {}), ...(num(s.lat, 84) && num(s.lng, 180) ? { lat: s.lat, lng: s.lng } : {}) })),
@@ -32,7 +32,7 @@ const clean = t => ({ title: str(t.title, 60), unit: t.unit === 'mi' ? 'mi' : 'k
   modes: t.modes.map(m => RIDES[m] ? m : 'car'), stops: t.stops.map(s => ({ name: str(s?.name), area: str(s?.area), cc: str(s?.cc, 3), country: str(s?.country), ...(num(s?.lat, 85) && num(s?.lng, 180) ? { lat: s.lat, lng: s.lng } : {}), ...(num(s?.at, 1e14) ? { at: s.at } : {}), ...(s?.atSet ? { atSet: true } : {}), via: !!s?.via, photos: Array.isArray(s?.photos) ? s.photos.filter(x => typeof x === 'string').slice(0, 5) : [] })) });
 const valid = t => t && Array.isArray(t.stops) && t.stops.length > 1 && Array.isArray(t.modes) && t.modes.length === t.stops.length - 1;
 const hot = window.claude?.hot;
-function boot(d) { let t = d?.trip; if (!valid(t)) try { t = JSON.parse(localStorage.getItem(KEY)); } catch {} trip = valid(t) ? clean(t) : sample(); fields(); list(); changed(true); loadPhotos(); }
+function boot(d) { let t = d?.trip; if (!valid(t)) try { t = JSON.parse(localStorage.getItem(KEY)); } catch {} trip = valid(t) && !t.sample ? clean(t) : sample(); fields(); list(); changed(true); loadPhotos(); }
 hot?.snapshot?.(() => ({ trip }));
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(trip)); } catch {} };
 const placed = s => Number.isFinite(s.lat) && Number.isFinite(s.lng), isVia = i => i > 0 && i < trip.stops.length - 1 && trip.stops[i].via;
@@ -235,7 +235,7 @@ $('opts').addEventListener('change', e => { const k = e.target.name; if (k) { tr
 const cache = new Map();
 const tkey = (a, b) => [a.lat, a.lng, b.lat, b.lng].map(x => (+x).toFixed(5)).join(); // a recorded journey belongs to exactly these two pins
 const routed = (a, b, mode) => { const tr = trip.tracks?.[tkey(a, b)]; if (tr) return Promise.resolve({ path: tr.path, km: tr.km, hours: tr.h }); const k = [a.lat, a.lng, b.lat, b.lng, mode].join(); if (!cache.has(k)) cache.set(k, ask({ a, b, mode }).catch(e => { cache.delete(k); throw e; })); return cache.get(k); };
-const drop = () => { tl = null; $('export').disabled = true; $('sum').textContent = 'Add your places'; tray(); };
+const drop = () => { tl = null; $('export').disabled = true; $('sum').textContent = 'Add your places'; $('empty').hidden = false; $('tip').hidden = true; $('big').hidden = true; $('bar').style.visibility = 'hidden'; cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); tray(); };
 async function changed(first) {
   store(); const v = ++version, st = trip.stops; $('export').disabled = true; if (st.some(s => !placed(s))) { routes = []; drop(); $('sum').textContent = st.filter(placed).length < 2 ? 'Add at least two places' : 'One place still needs a match'; return hints(); }
   const modes = []; trip.modes.forEach((m, i) => modes[i] = isVia(i) ? modes[i - 1] : m);
@@ -249,7 +249,7 @@ async function changed(first) {
   stops.forEach((s, i) => { const inp = $('d' + st.indexOf(s)); if (inp && document.activeElement !== inp) { const t = s.at || when[i]; inp.value = t ? ymd(t) : ''; inp.classList.toggle('auto', !s.atSet && !!t); } }); // show the dates worked out from photos
   tl = Engine.build({ title: trip.title.trim() || 'My trip', unit: trip.unit, pace: trip.pace, color: trip.color, style: trip.style, shape: trip.shape, stops: stops.map((s, i) => ({ ...s, at: s.at || when[i] || undefined, k: st.indexOf(s), sub: where(s), pics: [...(s.photos || []).map(k => pics.get(k)).filter(Boolean), ...auto[i]] })), legs }); tray(); fit();
   if (first) { const p = tl.ph.find(p => p.type === 'leg' && p.i === Math.min(1, legs.length - 1)); now = p.a + (p.b - p.a) * .52; } now = Math.min(now, tl.dur - .01);
-  $('sum').innerHTML = `${esc(Engine.dist(tl, tl.km))}<small>${fmt(tl.dur)} video</small>`; $('export').disabled = false; paint();
+  $('sum').innerHTML = `${esc(Engine.dist(tl, tl.km))}<small>${fmt(tl.dur)} video</small>`; $('export').disabled = false; $('empty').hidden = true; $('tip').hidden = false; if (!locked) $('big').hidden = false; $('bar').style.visibility = ''; paint();
 }
 
 /* ---------- preview ---------- */
