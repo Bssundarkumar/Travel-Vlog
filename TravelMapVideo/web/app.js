@@ -10,6 +10,11 @@ const RIDES = {
   walk: ['Walk', 'M13 3.200a1.500 1.500 0 1 0 .1 0M12.500 8 10 13.500l3 2.500.5 5M10.500 14.500 8 21M12.500 8l1.500 3 3 1M12.500 8 9 9.500 8 12.500']
 };
 const COLORS = [['#ff4b2e', 'Coral'], ['#ffc21a', 'Yellow'], ['#19b8e6', 'Sky blue'], ['#e0338a', 'Pink'], ['#7bd12e', 'Lime']];
+// In the iPhone app the SwiftUI screens drive this page (see window.TV at the end) and hear about changes as events.
+const host = document.documentElement.dataset.host === 'native', emit = (type, data) => { if (host) window.nativeEmit?.(type, data); };
+let pingT, sent = '', token = '';
+const ping = () => { if (!host) return; clearTimeout(pingT); pingT = setTimeout(() => { const j = JSON.stringify(trip); if (j !== sent) { sent = j; emit('trip', { token, trip }); } emit('state', state()); }, 60); };
+let tickT = 0; const tick = force => { if (!host) return; const n = performance.now(); if (!force && n - tickT < 200) return; tickT = n; emit('playback', { now, dur: tl?.dur || 0, playing }); };
 $('sw').innerHTML = COLORS.map(([c, n], i) => `<label style="--c:${c}" title="${n}"><input type="radio" name="color" value="${c}" id="c${i}" aria-label="${n}"></label>`).join('');
 
 /* ---------- worker ---------- */
@@ -34,7 +39,7 @@ const valid = t => t && Array.isArray(t.stops) && t.stops.length > 1 && Array.is
 const hot = window.claude?.hot;
 function boot(d) { let t = d?.trip; if (!valid(t)) try { t = JSON.parse(localStorage.getItem(KEY)); } catch {} trip = valid(t) ? clean(t) : sample(); fields(); list(); changed(true); loadPhotos(); }
 hot?.snapshot?.(() => ({ trip }));
-const store = () => { try { localStorage.setItem(KEY, JSON.stringify(trip)); } catch {} };
+const store = () => { try { localStorage.setItem(KEY, JSON.stringify(trip)); } catch {} ping(); };
 const placed = s => Number.isFinite(s.lat) && Number.isFinite(s.lng), isVia = i => i > 0 && i < trip.stops.length - 1 && trip.stops[i].via;
 const where = s => [...new Set([s.area, s.country])].filter(x => x && !(x === s.name || (x === s.area && x.includes(s.name)))).join(', ');
 const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -70,6 +75,7 @@ function hold(id, blob, c) {
   p.thumb = t; p.credit = trip.credits?.[id]; c.width = 0; pics.set(id, p);
 }
 async function loadPhotos() { const ids = new Set([...trip.stops.flatMap(s => s.photos || []), ...trip.shots.map(s => s.id)]); if (ids.size) { await Promise.all([...ids].filter(i => !pics.has(i)).map(async id => { const b = await idb('readonly', o => o.get(id)); if (b) try { hold(id, b, await picture(b)); } catch {} })); trip.stops.forEach(s => { if (s.photos) s.photos = s.photos.filter(i => pics.has(i)); }); trip.shots = trip.shots.filter(s => pics.has(s.id)); list(); changed(); }
+  if (host) return; // the app keeps many trips; it removes unused photos itself (TV.purge)
   const keys = await idb('readonly', o => o.getAllKeys()); for (const k of keys || []) if (!ids.has(k) && !pics.has(k)) idb('readwrite', o => o.delete(k)); }
 $('files').onchange = async e => { const fs = [...e.target.files], s = trip.stops[photoFor]; e.target.value = ''; if (!s || !fs.length) return; const room = MAX - (s.photos?.length || 0); let bad = 0;
   const add = $('f' + trip.stops.indexOf(s)), ids = []; let done = 0; if (add) add.textContent = `Adding 0 of ${Math.min(room, fs.length)}`;
@@ -227,7 +233,7 @@ L.addEventListener('click', e => { const b = e.target.closest('button'); if (!b)
   list(); changed(); if (a === 'insert') $('s' + (i + 1)).focus(); });
 $('add').onclick = () => { trip.stops.push({ name: '' }); trip.modes.push(trip.modes.at(-1) || 'car'); trip.sample = false; open = -1; list(); changed(); $('s' + (trip.stops.length - 1)).focus(); };
 $('clear').onclick = () => { const old = structuredClone(trip); trip = { ...trip, sample: false, built: false, title: '', shots: [], stops: [{ name: '' }, { name: '' }], modes: ['plane'] }; open = -1; now = .5; fields(); list(); changed(); toast('Trip cleared', old); $('s0').focus(); };
-let tt; const note = s => { if (s) { toast(s); $('toast').lastElementChild.hidden = true; } }; function toast(s, old) { $('toast').lastElementChild.hidden = false; const t = $('toast'); t.firstElementChild.textContent = s; t.hidden = false; clearTimeout(tt); tt = setTimeout(() => t.hidden = true, 7000); t.lastElementChild.onclick = () => { trip = old; t.hidden = true; fields(); list(); changed(); }; }
+let tt; const note = s => { if (s) { toast(s); $('toast').lastElementChild.hidden = true; emit('toast', { text: s, undo: false }); } }; function toast(s, old) { if (old) emit('toast', { text: s, undo: true }); $('toast').lastElementChild.hidden = false; const t = $('toast'); t.firstElementChild.textContent = s; t.hidden = false; clearTimeout(tt); tt = setTimeout(() => t.hidden = true, 7000); t.lastElementChild.onclick = () => { trip = old; t.hidden = true; fields(); list(); changed(); }; }
 $('title').oninput = e => { trip.title = e.target.value; changed(); };
 $('opts').addEventListener('change', e => { const k = e.target.name; if (k) { trip[k] = e.target.value; changed(); hints(); } });
 
@@ -235,7 +241,7 @@ $('opts').addEventListener('change', e => { const k = e.target.name; if (k) { tr
 const cache = new Map();
 const tkey = (a, b) => [a.lat, a.lng, b.lat, b.lng].map(x => (+x).toFixed(5)).join(); // a recorded journey belongs to exactly these two pins
 const routed = (a, b, mode) => { const tr = trip.tracks?.[tkey(a, b)]; if (tr) return Promise.resolve({ path: tr.path, km: tr.km, hours: tr.h }); const k = [a.lat, a.lng, b.lat, b.lng, mode].join(); if (!cache.has(k)) cache.set(k, ask({ a, b, mode }).catch(e => { cache.delete(k); throw e; })); return cache.get(k); };
-const drop = () => { tl = null; $('export').disabled = true; $('sum').textContent = 'Add your places'; tray(); };
+const drop = () => { tl = null; $('export').disabled = true; $('sum').textContent = 'Add your places'; tray(); ping(); };
 async function changed(first) {
   store(); const v = ++version, st = trip.stops; $('export').disabled = true; if (st.some(s => !placed(s))) { routes = []; drop(); $('sum').textContent = st.filter(placed).length < 2 ? 'Add at least two places' : 'One place still needs a match'; return hints(); }
   const modes = []; trip.modes.forEach((m, i) => modes[i] = isVia(i) ? modes[i - 1] : m);
@@ -249,7 +255,7 @@ async function changed(first) {
   stops.forEach((s, i) => { const inp = $('d' + st.indexOf(s)); if (inp && document.activeElement !== inp) { const t = s.at || when[i]; inp.value = t ? ymd(t) : ''; inp.classList.toggle('auto', !s.atSet && !!t); } }); // show the dates worked out from photos
   tl = Engine.build({ title: trip.title.trim() || 'My trip', unit: trip.unit, pace: trip.pace, color: trip.color, style: trip.style, shape: trip.shape, stops: stops.map((s, i) => ({ ...s, at: s.at || when[i] || undefined, k: st.indexOf(s), sub: where(s), pics: [...(s.photos || []).map(k => pics.get(k)).filter(Boolean), ...auto[i]] })), legs }); tray(); fit();
   if (first) { const p = tl.ph.find(p => p.type === 'leg' && p.i === Math.min(1, legs.length - 1)); now = p.a + (p.b - p.a) * .52; } now = Math.min(now, tl.dur - .01);
-  $('sum').innerHTML = `${esc(Engine.dist(tl, tl.km))}<small>${fmt(tl.dur)} video</small>`; $('export').disabled = false; paint();
+  $('sum').innerHTML = `${esc(Engine.dist(tl, tl.km))}<small>${fmt(tl.dur)} video</small>`; $('export').disabled = false; paint(); ping();
 }
 
 /* ---------- preview ---------- */
@@ -258,13 +264,13 @@ const cv = $('cv'), PW = Math.min(720, Math.round(innerWidth < 860 ? 540 : 640) 
 let shown = 'tall'; const pw = () => ({ tall: PW, square: Math.round(PW * 1.2) & ~1, wide: Math.round(PW * 1.6) & ~1 })[shown];
 function fit() { const sh = trip.shape || 'tall'; if (sh === shown && cv.width === pw()) return; shown = sh; $('frame').dataset.shape = sh; Engine.size(cv, pw()); }
 let asked = false; const paint = () => { if (!asked && !locked) { asked = true; requestAnimationFrame(() => { asked = false; if (tl && !locked && !playing) frame(); }); } };
-function frame() { const miss = Engine.draw(cv, tl, now); $('seek').value = now / tl.dur * 1000; $('time').textContent = `${fmt(now)} / ${fmt(tl.dur)}`; return miss; }
+function frame() { const miss = Engine.draw(cv, tl, now); $('seek').value = now / tl.dur * 1000; $('time').textContent = `${fmt(now)} / ${fmt(tl.dur)}`; tick(); return miss; }
 Engine.onload = paint; document.addEventListener('visibilitychange', () => { if (document.hidden && playing) pause(); }); Engine.ready.then(paint).catch(() => say('The map didn\'t load. Check your connection and reload the page.')); document.fonts?.load('700 40px "Barlow Condensed"').then(() => document.fonts.load('500 40px "Barlow Condensed"')).then(paint);
 let lastT = 0, warmT = -9;
 function run(ts) { if (!playing) return; if (!tl) return pause(); const dt = Math.min(.1, (ts - lastT) / 1000); lastT = ts; if (now - warmT > 1 || now < warmT) { warmT = now; Engine.warm(tl, now, pw()); } now += dt; if (now >= tl.dur) { now = tl.dur - .01; frame(); return pause(); } frame(); requestAnimationFrame(run); }
 function play() { if (!tl || locked) return; if (now > tl.dur - .1) now = 0; playing = true; icons(); lastT = performance.now(); Engine.settle(tl, now, pw()).then(() => { lastT = performance.now(); requestAnimationFrame(run); }); }
 function pause() { playing = false; icons(); }
-const icons = () => { $('ico').setAttribute('d', playing ? 'M6 4h4v16H6zM14 4h4v16h-4z' : 'M7 4v16l13-8z'); $('play').setAttribute('aria-label', playing ? 'Pause' : 'Play'); $('big').setAttribute('aria-label', playing ? 'Pause preview' : 'Play preview'); $('big').firstElementChild.style.opacity = playing ? 0 : .92; };
+const icons = () => { $('ico').setAttribute('d', playing ? 'M6 4h4v16H6zM14 4h4v16h-4z' : 'M7 4v16l13-8z'); $('play').setAttribute('aria-label', playing ? 'Pause' : 'Play'); $('big').setAttribute('aria-label', playing ? 'Pause preview' : 'Play preview'); $('big').firstElementChild.style.opacity = playing ? 0 : .92; tick(true); };
 $('play').onclick = $('big').onclick = () => { if (!playing && now > 0 && !play.used) now = 0; play.used = 1; playing ? pause() : play(); };
 $('seek').oninput = e => { if (!tl) return; pause(); play.used = 1; now = e.target.value / 1000 * tl.dur; paint(); };
 
@@ -326,7 +332,7 @@ async function moveStop(k, ll) {
 
 /* ---------- export ---------- */
 let retry = false;
-function say(s, again) { const m = $('msg'); m.textContent = s; m.hidden = !s; retry = !!again; if (again) { const b = document.createElement('button'); b.className = 'line'; b.textContent = 'Try again'; b.onclick = () => { say(''); again(); }; m.append(' ', b); } }
+function say(s, again) { emit('message', { text: s || '', retry: !!again }); const m = $('msg'); m.textContent = s; m.hidden = !s; retry = !!again; if (again) { const b = document.createElement('button'); b.className = 'line'; b.textContent = 'Try again'; b.onclick = () => { say(''); again(); }; m.append(' ', b); } }
 let stop = false, file = null, url = null; const FPS = 30;
 const CODECS = ['avc1.640028', 'avc1.4d0028', 'avc1.42e028', 'avc1.640032', 'avc1.42001f'];
 // Every setting this device says it supports, best first. "Supported" is not a promise: an encoder can accept
@@ -335,7 +341,7 @@ async function picks() { const ok = []; if (!window.VideoEncoder) return ok; for
 const STALL = 6000; // ms an encoder may sit on a full queue, or on flush, before we try the next setting
 async function make() {
   if (!tl || locked) return; pause(); say(''); locked = true; stop = false; const T = tl; let lock, enc; const relock = () => { if (locked && !file && document.visibilityState === 'visible') navigator.wakeLock?.request('screen').then(l => lock = l).catch(() => {}); }; document.addEventListener('visibilitychange', relock);
-  $('busy').hidden = false; $('big').hidden = true; $('bar').hidden = true; $('export').disabled = true; $('form').inert = true; $('pct').textContent = '0%'; $('prog').style.setProperty('--p', '0%'); $('show').scrollIntoView({ block: 'start' });
+  $('busy').hidden = false; $('big').hidden = true; $('bar').hidden = true; $('export').disabled = true; $('form').inert = true; $('pct').textContent = '0%'; $('prog').style.setProperty('--p', '0%'); $('show').scrollIntoView({ block: 'start' }); emit('progress', { p: 0, stage: 'Getting ready' });
   try { lock = await navigator.wakeLock?.request('screen'); } catch {}
   try {
     const confs = await picks(); if (!confs.length) throw Error('codec');
@@ -343,7 +349,7 @@ async function make() {
     let conf;
     for (const c of confs) {
       try { file = await draw(T, c, e => enc = e); conf = c; break; }
-      catch (e) { if (e.message !== 'stall') throw e; console.warn('encoder stalled, trying the next setting', c); try { if (enc.state !== 'closed') enc.close(); } catch {} $('pct').textContent = '0%'; $('prog').style.setProperty('--p', '0%'); }
+      catch (e) { if (e.message !== 'stall') throw e; console.warn('encoder stalled, trying the next setting', c); try { if (enc.state !== 'closed') enc.close(); } catch {} $('pct').textContent = '0%'; $('prog').style.setProperty('--p', '0%'); emit('progress', { p: 0, stage: 'Trying another video setting' }); }
     }
     if (!conf) throw Error('codec');
     finish(T);
@@ -367,7 +373,7 @@ async function draw(T, conf, keep) {
     if (i % 30 === 0) Engine.warm(T, t + 1, conf.width, 2); Engine.draw(cv, T, t);
     const f = new VideoFrame(cv, { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS) }); enc.encode(f, { keyFrame: i % 60 === 0 }); f.close();
     const w0 = performance.now(); while (enc.encodeQueueSize > 3 && !fail) { if (stop) throw Error('stopped'); if (performance.now() - w0 > STALL) throw Error('stall'); await new Promise(r => setTimeout(r, 4)); }
-    if (i % 6 === 0) { const p = i / N * 100, left = (performance.now() - t0) / (i + 1) * (N - i) / 1000; $('pct').textContent = Math.floor(p) + '%'; $('prog').style.setProperty('--p', p + '%'); if (i > 60) $('stage').textContent = `${left > 75 ? 'About ' + Math.ceil(left / 60) + ' min' : 'Less than ' + Math.max(10, Math.ceil(left / 10) * 10) + ' s'} left. Keep this screen open.`; await new Promise(r => setTimeout(r)); }
+    if (i % 6 === 0) { const p = i / N * 100, left = (performance.now() - t0) / (i + 1) * (N - i) / 1000; $('pct').textContent = Math.floor(p) + '%'; $('prog').style.setProperty('--p', p + '%'); if (i > 60) $('stage').textContent = `${left > 75 ? 'About ' + Math.ceil(left / 60) + ' min' : 'Less than ' + Math.max(10, Math.ceil(left / 10) * 10) + ' s'} left. Keep this screen open.`; emit('progress', { p, stage: i > 60 ? $('stage').textContent : 'Drawing your video. Keep this screen open.' }); await new Promise(r => setTimeout(r)); }
   }
   let timer; await Promise.race([enc.flush(), new Promise((_, n) => timer = setTimeout(() => n(Error('stall')), STALL))]).finally(() => clearTimeout(timer));
   if (fail) throw fail; mux.finalize(); return new Blob(out, { type: 'video/mp4' });
@@ -389,5 +395,47 @@ $('save').onclick = async () => {
   try { await d.save({ filename: name + '.mp4', data: file }); say('Saved to Photos. Add your music in Instagram or your editor.'); }
   catch (e) { say(e?.code === 'declined' ? 'Not saved. In Settings, allow Travel Vlog to add photos, then try again.' : e?.code === 'rate_limited' ? 'A save is already open. Wait a moment, then try again.' : e?.code === 'too_large' ? 'The file is too large for this app. Choose the Quick pace and make it again.' : e?.code === 'host_unavailable' ? 'This app can\'t save files. Open the page in a browser to save the video.' : 'The video could not be saved here. Try opening the page in a browser.'); }
 };
+/* ---------- the iPhone app's API: SwiftUI calls these with callAsyncJavaScript; every call returns JSON ---------- */
+const shotText = i => { const o = spots[i]; return !tl ? 'Waiting for your route' : !o ? '' : o.why || (o.full ? `${tl.stops[o.stop].name} already has ${MAX} photos` : o.leg !== undefined ? `${tl.stops[o.leg].name} to ${tl.stops[o.leg + 1].name}, ${Engine.dist(tl, o.into)} in` : `At ${tl.stops[o.stop].name}`); };
+function state() {
+  return { ready: !!tl, sum: tl ? '' : $('sum').textContent, dur: tl?.dur || 0, km: tl ? Engine.dist(tl, tl.km) : '', busy: locked,
+    legs: trip.modes.map((m, i) => ({ km: routes[i] ? Engine.dist({ unit: trip.unit }, routes[i].km) : '', note: routes[i]?.note || '' })),
+    stops: trip.stops.map((s, i) => ({ placed: placed(s), sub: placed(s) ? where(s) : '', err: !placed(s) && s.name ? s.err || 'Pick a match from the list, or paste a Google Maps link.' : '', date: $('d' + i)?.value || '', auto: !!$('d' + i)?.classList.contains('auto') })),
+    shots: trip.shots.map((s, i) => ({ id: s.id, text: shotText(i), needs: !!(tl && spots[i] && (spots[i].why || spots[i].full)) })) };
+}
+// Passes the progress text a button shows (Reading 3 of 40…) on to the app while a job runs.
+async function watch(el, job) { const mo = el && new MutationObserver(() => emit('busy', { text: el.textContent })); mo?.observe(el, { childList: true, characterData: true, subtree: true }); try { return await job(); } finally { mo?.disconnect(); emit('busy', { text: '' }); } }
+const said = () => $('msg').hidden ? '' : $('msg').firstChild?.textContent || '';
+const legacyText = (() => { try { return localStorage.getItem(KEY); } catch { return null; } })(); // the web-only editor's trip, read before the app shows any trip
+window.TV = {
+  version: 1,
+  async load(doc, tk) { if (!valid(doc)) throw Error('This trip could not be opened.'); if (file) back(); pause(); closeSug(); say(''); token = String(tk || ''); trip = clean(doc); sent = JSON.stringify(trip); open = -1; now = .5; fields(); list(); await loadPhotos(); await changed(true); return state(); },
+  async update(doc) { if (!valid(doc)) throw Error('This trip could not be opened.'); if (file) back(); closeSug(); trip = clean(doc); sent = JSON.stringify(trip); fields(); list(); await loadPhotos(); await changed(); return state(); },
+  state,
+  async search(q) { q = String(q || '').trim(); const p = parse(q); if (p) { if (p.err) throw Error(p.err); return [{ ...p, sub: '' }]; } if (q.length < 2) return [];
+    let towns = []; try { towns = await ask({ q }) || []; } catch {}
+    let addr = []; if (window.nativePlaces && q.length >= 4 && (looksLikeAddress(q) || !towns.length)) try { addr = ((await window.nativePlaces(q)) || []).filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lng)).map(p => ({ ...p, pin: true })); } catch {}
+    return (looksLikeAddress(q) ? [...addr, ...towns] : [...towns, ...addr]).slice(0, 8).map(p => ({ name: p.name, area: p.area || '', cc: p.cc || '', country: p.country || '', lat: p.lat, lng: p.lng, poi: !!p.poi, sub: where(p) })); },
+  async landmark(i) { const s = trip.stops[i]; if (s && placed(s)) await landmark(s); return null; },
+  thumbs(ids) { const o = {}; for (const id of ids || []) { const p = pics.get(id); if (p) o[id] = p.url; } return o; },
+  async addStopPhotos(i) { const s = trip.stops[i]; if (!s || !placed(s)) throw Error('Choose this place first.'); photoFor = i; await watch($('f' + i), () => pickInto('files', MAX - (s.photos?.length || 0))); return state(); },
+  async addTripPhotos() { await watch($('trip-add'), () => pickInto('tripfiles', Math.max(0, 30 - trip.shots.length))); return state(); },
+  async buildFromPhotos() { say(''); const before = trip; await watch($('build'), () => pickInto('buildfiles', 400)); return { built: trip !== before && trip.built, message: said() }; },
+  async fromRecording() { say(''); const t = await fromTrack(await window.nativeRec.points().catch(() => [])); if (!t) return { built: false, message: 'There isn\'t a journey in this recording yet: it needs at least two places more than 15 km apart.' };
+    trip = { ...trip, sample: false, built: false, recorded: true, title: t.title.slice(0, 60), stops: t.stops, modes: t.modes, tracks: { ...t.tracks }, shots: [] }; open = -1; now = .5; fields(); list(); await changed(); return { built: true, message: '' }; },
+  playPreview() { if (!tl || locked) return false; if (!playing && now > 0 && !play.used) now = 0; play.used = 1; play(); return true; },
+  pausePreview() { pause(); return true; },
+  seek(t) { if (!tl) return false; pause(); play.used = 1; now = Math.max(0, Math.min(tl.dur - .01, +t || 0)); paint(); tick(true); return true; },
+  async makeVideo() { if (!tl) throw Error('Add at least two places first.'); await make(); return { ok: !!file, message: said() }; },
+  cancel() { stop = true; return true; },
+  async save() { if (!file) throw Error('Make the video first.'); await $('save').onclick(); return said(); },
+  async share() { if (!file) throw Error('Make the video first.'); await $('share').onclick(); return said(); },
+  discardVideo() { if (file || locked) { say(''); back(); } return true; },
+  journeyList() { return tl ? summary(tl) : ''; },
+  undo() { const b = $('toast').lastElementChild; if (!$('toast').hidden && !b.hidden) b.click(); return true; },
+  async purge(keep) { if (locked) return 0; const k = new Set([...(keep || []), ...trip.stops.flatMap(s => s.photos || []), ...trip.shots.map(s => s.id)]); const keys = await idb('readonly', o => o.getAllKeys()); let n = 0; for (const id of keys || []) if (!k.has(id)) { idb('readwrite', o => o.delete(id)); pics.delete(id); n++; } return n; },
+  legacy() { try { const t = JSON.parse(legacyText); return valid(t) && !t.sample ? clean(t) : null; } catch { return null; } }
+};
 if (hot?.ready) hot.ready(boot); else boot(hot?.data);
+emit('ready', { version: window.TV.version });
 }
