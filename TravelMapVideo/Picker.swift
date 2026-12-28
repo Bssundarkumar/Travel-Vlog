@@ -14,7 +14,8 @@ final class Picker: NSObject, PHPickerViewControllerDelegate {
     private let folder = FileManager.default.temporaryDirectory.appendingPathComponent("picked", isDirectory: true)
 
     /// Opens the picker; returns one entry per photo, in the order picked: ["id", "lat"?, "lng"?, "at"?].
-    func pick(limit: Int) async -> [[String: Any]] {
+    /// `progress` hears (done, total) while the picked files are copied, which takes a while for hundreds of photos.
+    func pick(limit: Int, progress: @escaping @MainActor (Int, Int) -> Void = { _, _ in }) async -> [[String: Any]] {
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first,
               var top = scene.keyWindow?.rootViewController else { return [] }
         while let next = top.presentedViewController { top = next }
@@ -30,12 +31,19 @@ final class Picker: NSObject, PHPickerViewControllerDelegate {
         }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let dir = folder
+        // A few at a time: hundreds of files asked for at once (from iCloud too) all finished late, together.
         let found = await withTaskGroup(of: (Int, URL?).self) { group in
-            for (i, result) in results.enumerated() {
-                group.addTask { (i, await Self.copy(result.itemProvider, into: dir)) }
+            var next = results.enumerated().makeIterator(), running = 0, out: [(Int, URL?)] = []
+            while true {
+                while running < 6, let (i, result) = next.next() {
+                    group.addTask { (i, await Self.copy(result.itemProvider, into: dir)) }
+                    running += 1
+                }
+                guard running > 0, let item = await group.next() else { break }
+                running -= 1
+                out.append(item)
+                if results.count > 1 { progress(out.count, results.count) }
             }
-            var out: [(Int, URL?)] = []
-            for await item in group { out.append(item) }
             return out.sorted { $0.0 < $1.0 }
         }
         return found.compactMap { _, url in

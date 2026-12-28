@@ -52,7 +52,10 @@ final class NativeBridge: NSObject, WKScriptMessageHandlerWithReply {
             case "rec-start":
                 return (await Recorder.shared.start() ? Recorder.shared.status() : nil, nil)
             case "pick":
-                return (await Picker.shared.pick(limit: body["limit"] as? Int ?? 0), nil)
+                let tell = onEvent
+                return (await Picker.shared.pick(limit: body["limit"] as? Int ?? 0) { done, total in
+                    tell?("busy", ["text": "Opening \(done) of \(total) photos"])
+                }, nil)
             case "pick-image":
                 guard let id = body["id"] as? String else { return (nil, "bad request") }
                 return (await Picker.shared.image(id: id, size: body["size"] as? Int ?? 1600), nil)

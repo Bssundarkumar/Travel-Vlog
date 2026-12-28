@@ -42,6 +42,8 @@ const hot = window.claude?.hot;
 function boot(d) { let t = d?.trip; if (!valid(t)) try { t = JSON.parse(localStorage.getItem(KEY)); } catch {} trip = valid(t) ? clean(t) : sample(); fields(); list(); changed(true); loadPhotos(); }
 hot?.snapshot?.(() => ({ trip }));
 const store = () => { if (!host) try { localStorage.setItem(KEY, JSON.stringify(trip)); } catch {} ping(); }; // the app saves trips itself
+// The same place in the trip as it is now: while photos were being read, an edit from the app may have replaced the trip.
+const current = s => trip.stops.includes(s) ? s : trip.stops.find(q => placed(q) && q.lat === s.lat && q.lng === s.lng && q.name === s.name);
 const placed = s => Number.isFinite(s.lat) && Number.isFinite(s.lng), isVia = i => i > 0 && i < trip.stops.length - 1 && trip.stops[i].via;
 const where = s => [...new Set([s.area, s.country])].filter(x => x && !(x === s.name || (x === s.area && x.includes(s.name)))).join(', ');
 const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -82,10 +84,10 @@ function hold(id, blob, c, url) { // c: the decoded picture, or with url its sto
 async function loadPhotos() { const ids = new Set([...trip.stops.flatMap(s => s.photos || []), ...trip.shots.map(s => s.id)]); if (ids.size) { await each([...ids].filter(i => !pics.has(i)), 4, async id => { const [b, u] = await Promise.all([idb('readonly', o => o.get(id)), idb('readonly', o => o.get(id), 'thumbs')]); if (b) try { if (typeof u === 'string') { const im = new Image(); im.src = u; await im.decode(); hold(id, b, im, u); } else hold(id, b, await picture(b)); } catch {} }); trip.stops.forEach(s => { if (s.photos) s.photos = s.photos.filter(i => pics.has(i)); }); trip.shots = trip.shots.filter(s => pics.has(s.id)); list(); changed(); }
   if (host) return; // the app keeps many trips; it removes unused photos itself (TV.purge)
   const keys = await idb('readonly', o => o.getAllKeys()); for (const k of keys || []) if (!ids.has(k) && !pics.has(k)) forget(k); }
-$('files').onchange = async e => { const fs = [...e.target.files], s = trip.stops[photoFor]; e.target.value = ''; if (!s || !fs.length) return; const room = MAX - (s.photos?.length || 0); let bad = 0;
+$('files').onchange = async e => { const fs = [...e.target.files]; let s = trip.stops[photoFor]; e.target.value = ''; if (!s || !fs.length) return; const room = MAX - (s.photos?.length || 0); let bad = 0;
   const add = $('f' + trip.stops.indexOf(s)), ids = []; let done = 0; if (add) add.textContent = `Adding 0 of ${Math.min(room, fs.length)}`;
   await each(fs.slice(0, room), 3, async (f, i) => { try { const c = await picture(f), id = crypto.randomUUID?.() || Date.now() + '-' + Math.random(), b = await new Promise(y => c.toBlob(y, 'image/jpeg', .9)); if (!b) throw Error('encode'); hold(id, b, c); idb('readwrite', o => o.put(b, id)); ids[i] = id; const at = (await gps(f).catch(() => null))?.at; if (at) trip.times = { ...trip.times, [id]: at }; } catch { bad++; } if (add) add.textContent = `Adding ${++done} of ${Math.min(room, fs.length)}`; });
-  if (ids.some(Boolean)) { s.photos = [...(s.photos || []), ...ids.filter(Boolean)]; trip.sample = false; }
+  const here = current(s); if (here && ids.some(Boolean)) { here.photos = [...(here.photos || []), ...ids.filter(Boolean)].slice(0, MAX); trip.sample = false; } s = here || s;
   list(); changed().then(() => { const i = trip.stops.indexOf(s), n = tl?.stops.findIndex(q => q.name === s.name && q.lat === s.lat && q.pics.length), p = n >= 0 && tl.ph.find(p => p.type === 'stop' && p.i === n); if (p) { pause(); now = Math.min(p.b - .9, p.a + 1.4); play.used = 1; paint(); } });
   note(bad ? 'That picture couldn\'t be opened. Try a JPEG or PNG.' : fs.length > room ? 'Each place holds up to 5 photos.' : ''); };
 
@@ -114,16 +116,19 @@ function tiff(v) {
   return 'lat' in out || out.at ? out : null;
 }
 // Every spot a photo could belong to, with a cost: in town, along a journey, or a day trip from a stop.
+// "In town" and "near the end of a journey" shrink with short journeys (at most 12 and 15 km), so on a trip inside one
+// town a photo taken on the way shows on that journey instead of at the first place.
 function options(s, stops, legs) {
   const o = [], cos = Math.cos(s.lat * Math.PI / 180); let far = 1e9;
-  stops.forEach((q, i) => { const d = KM(s.lng, s.lat, q.lng, q.lat); far = Math.min(far, d); if (d <= 150) o.push({ stop: i, n: 2 * i, c: (d <= 12 ? 0 : 8) + d / 10 }); });
-  legs.forEach((l, i) => { const p = l.path; let run = 0, dl = 1e9, into = 0; for (let j = 2; j < p.length; j += 2) { const X = s.lng + Math.round((p[j] - s.lng) / 360) * 360, ax = (p[j - 2] - X) * cos, ay = p[j - 1] - s.lat, ux = (p[j] - p[j - 2]) * cos, uy = p[j + 1] - p[j - 1], L = ux * ux + uy * uy, k = L ? Math.max(0, Math.min(1, -(ax * ux + ay * uy) / L)) : 0, d = Math.hypot(ax + k * ux, ay + k * uy) * 111.2, len = KM(p[j - 2], p[j - 1], p[j], p[j + 1]); if (d < dl) { dl = d; into = run + k * len; } run += len; }
-    far = Math.min(far, dl); if (dl <= 75) { if (into > 15 && into < run - 15) o.push({ leg: i, into, n: 2 * i + 1, c: 2 + dl / 10 }); else o.push({ stop: into <= 15 ? i : i + 1, n: 2 * (into <= 15 ? i : i + 1), c: 7 + dl / 10 }); } });
+  const on = legs.map(l => { const p = l.path; let run = 0, dl = 1e9, into = 0; for (let j = 2; j < p.length; j += 2) { const X = s.lng + Math.round((p[j] - s.lng) / 360) * 360, ax = (p[j - 2] - X) * cos, ay = p[j - 1] - s.lat, ux = (p[j] - p[j - 2]) * cos, uy = p[j + 1] - p[j - 1], L = ux * ux + uy * uy, k = L ? Math.max(0, Math.min(1, -(ax * ux + ay * uy) / L)) : 0, d = Math.hypot(ax + k * ux, ay + k * uy) * 111.2, len = KM(p[j - 2], p[j - 1], p[j], p[j + 1]); if (d < dl) { dl = d; into = run + k * len; } run += len; } return { dl, into, run }; });
+  stops.forEach((q, i) => { const d = KM(s.lng, s.lat, q.lng, q.lat), town = Math.min(12, .3 * Math.min(...[on[i - 1], on[i]].filter(Boolean).map(l => l.run), 40)); far = Math.min(far, d); if (d <= 150) o.push({ stop: i, n: 2 * i, c: (d <= town ? 0 : 8) + d / 10 }); });
+  on.forEach(({ dl, into, run }, i) => { const edge = Math.min(15, .2 * run);
+    far = Math.min(far, dl); if (dl <= 75) { if (into > edge && into < run - edge) o.push({ leg: i, into, n: 2 * i + 1, c: 2 + dl / 10 }); else o.push({ stop: into <= edge ? i : i + 1, n: 2 * (into <= edge ? i : i + 1), c: 7 + dl / 10 }); } });
   return o.length ? o : [{ why: `Taken ${Math.round(far).toLocaleString('en-US')} km from your route` }];
 }
 // Photos with a time are placed together, so their order follows the trip: a road driven both ways gets the right pass.
 function placeShots(shots, stops, legs) {
-  const res = shots.map(s => placed(s) ? options(s, stops, legs) : [{ why: 'No location saved in this photo' }]), best = res.map(o => o.reduce((a, b) => (b.c ?? 0) < (a.c ?? 0) - .15 ? b : a));
+  const res = shots.map(s => placed(s) ? options(s, stops, legs) : [{ why: 'No location saved in this photo' }]), best = res.map(o => o.reduce((a, b) => (b.c ?? 0) < (a.c ?? 0) - .02 ? b : a));
   const T = shots.map((s, i) => i).filter(i => shots[i].at && !res[i][0].why).sort((a, b) => shots[a].at - shots[b].at); let prev = null; const back = [];
   T.forEach((i, k) => { const cur = res[i].map(o => { let m = 0, f = -1; if (prev) { m = 1e9; prev.forEach((q, j) => { const v = q.v + (o.n < q.o.n ? 5 : 0) + (o.leg !== undefined && o.leg === q.o.leg && o.into < q.o.into - 20 ? 5 : 0); if (v < m - 1e-9) { m = v; f = j; } }); } return { o, v: m + o.c, f }; }); back.push(cur); prev = cur; });
   if (T.length) { let j = 0; back.at(-1).forEach((q, i) => { if (q.v < back.at(-1)[j].v - 1e-9) j = i; }); for (let k = T.length - 1; k >= 0; k--) { best[T[k]] = back[k][j].o; j = back[k][j].f; } }
@@ -210,7 +215,7 @@ function choose(i, p) { closeSug(); qn++; trip.stops[i] = { ...p, via: trip.stop
 // Skipped when the place already has photos of yours; remove it like any other photo.
 async function landmark(s) {
   if (!window.nativeLandmark || s.photos?.length) return;
-  let r; try { r = await window.nativeLandmark(s); } catch { return; } if (!r?.data || !trip.stops.includes(s) || s.photos?.length) return;
+  let r; try { r = await window.nativeLandmark(s); } catch { return; } s = r?.data && current(s); if (!s || s.photos?.length) return;
   try { const c = await picture(await (await fetch('data:image/jpeg;base64,' + r.data)).blob()), id = crypto.randomUUID?.() || Date.now() + '-' + Math.random(), b = await new Promise(y => c.toBlob(y, 'image/jpeg', .9)); if (!b) return;
     trip.credits = { ...trip.credits, [id]: r.credit }; hold(id, b, c); idb('readwrite', o => o.put(b, id)); s.photos = [id]; list(); changed(); note(`Added a photo of ${s.name} from Wikipedia. Remove it if you like.`); } catch {}
 }
@@ -218,7 +223,7 @@ async function landmark(s) {
 // only some cities; the answer says why nothing was added.
 async function streetView(s) {
   if (!window.nativeLookAround) return 'Street view needs the iPhone app.'; if ((s.photos?.length || 0) >= MAX) return `${s.name} already has ${MAX} photos.`;
-  let r; try { r = await window.nativeLookAround(s); } catch { return 'Street view didn\'t load. Check your connection.'; } if (!r?.data) return `There is no street view at ${s.name}.`; if (!trip.stops.includes(s) || (s.photos?.length || 0) >= MAX) return '';
+  let r; try { r = await window.nativeLookAround(s); } catch { return 'Street view didn\'t load. Check your connection.'; } if (!r?.data) return `There is no street view at ${s.name}.`; s = current(s); if (!s || (s.photos?.length || 0) >= MAX) return '';
   const c = await picture(await (await fetch('data:image/jpeg;base64,' + r.data)).blob()), id = crypto.randomUUID?.() || Date.now() + '-' + Math.random(), b = await new Promise(y => c.toBlob(y, 'image/jpeg', .9)); if (!b) return 'Street view didn\'t load.';
   trip.credits = { ...trip.credits, [id]: r.credit }; hold(id, b, c); await idb('readwrite', o => o.put(b, id)); s.photos = [...(s.photos || []), id]; list(); changed(); return '';
 }
