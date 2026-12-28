@@ -28,6 +28,7 @@
 		B100000000000000000C001A /* JourneyStepView.swift */ = {isa = PBXBuildFile; fileRef = B100000000000000000C0019 /* JourneyStepView.swift */; };
 		B100000000000000000C001C /* PlaceSearchView.swift */ = {isa = PBXBuildFile; fileRef = B100000000000000000C001B /* PlaceSearchView.swift */; };
 		B100000000000000000C001E /* ExportProgressPanel.swift */ = {isa = PBXBuildFile; fileRef = B100000000000000000C001D /* ExportProgressPanel.swift */; };
+		B100000000000000000C0059 /* WelcomeGuideView.swift */ = {isa = PBXBuildFile; fileRef = B100000000000000000C0058 /* WelcomeGuideView.swift */; };
 		B100000000000000000C0020 /* HomeView.swift */ = {isa = PBXBuildFile; fileRef = B100000000000000000C001F /* HomeView.swift */; };
 		B100000000000000000C0022 /* BuildFromPhotosView.swift */ = {isa = PBXBuildFile; fileRef = B100000000000000000C0021 /* BuildFromPhotosView.swift */; };
 		B100000000000000000C0024 /* PhotosStepView.swift */ = {isa = PBXBuildFile; fileRef = B100000000000000000C0023 /* PhotosStepView.swift */; };
@@ -75,6 +76,7 @@
 		B100000000000000000C0019 /* JourneyStepView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JourneyStepView.swift; sourceTree = "<group>"; };
 		B100000000000000000C001B /* PlaceSearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaceSearchView.swift; sourceTree = "<group>"; };
 		B100000000000000000C001D /* ExportProgressPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportProgressPanel.swift; sourceTree = "<group>"; };
+		B100000000000000000C0058 /* WelcomeGuideView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WelcomeGuideView.swift; sourceTree = "<group>"; };
 		B100000000000000000C001F /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
 		B100000000000000000C0021 /* BuildFromPhotosView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BuildFromPhotosView.swift; sourceTree = "<group>"; };
 		B100000000000000000C0023 /* PhotosStepView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotosStepView.swift; sourceTree = "<group>"; };
@@ -218,6 +220,7 @@
 			isa = PBXGroup;
 			children = (
 				B100000000000000000C001F /* HomeView.swift */,
+				B100000000000000000C0058 /* WelcomeGuideView.swift */,
 			);
 			path = Home;
 			sourceTree = "<group>";
@@ -384,6 +387,7 @@
 				B100000000000000000C001C /* PlaceSearchView.swift */,
 				B100000000000000000C001E /* ExportProgressPanel.swift */,
 				B100000000000000000C0020 /* HomeView.swift */,
+				B100000000000000000C0059 /* WelcomeGuideView.swift */,
 				B100000000000000000C0022 /* BuildFromPhotosView.swift */,
 				B100000000000000000C0024 /* PhotosStepView.swift */,
 				B100000000000000000C0026 /* RecordingView.swift */,
