@@ -63,6 +63,6 @@ struct RootView: View {
             UserDefaults.standard.set(true, forKey: key)
         }
         // Remove stored photos that no trip uses (only when every trip file was read).
-        if store.allFilesRead { await engine.purgePhotos(keeping: store.allPhotoIDs) }
+        await engine.purgeUnusedPhotos(of: store)
     }
 }

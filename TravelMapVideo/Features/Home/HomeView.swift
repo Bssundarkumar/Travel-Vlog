@@ -5,6 +5,8 @@ struct HomeView: View {
     @Environment(TripStore.self) private var store
     @Environment(AppRouter.self) private var router
     @Environment(AppSettings.self) private var settings
+    @Environment(RenderEngine.self) private var engine
+    @State private var pendingDelete: Trip?
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -20,6 +22,7 @@ struct HomeView: View {
         }
         .background(AppColors.background)
         .toolbar(.hidden, for: .navigationBar)
+        .confirmTripDelete($pendingDelete, delete: delete)
     }
 
     private var header: some View {
@@ -109,9 +112,21 @@ struct HomeView: View {
             } else {
                 ForEach(store.trips.prefix(3)) { trip in
                     TripCard(trip: trip) { open(trip) }
+                        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: Spacing.cardRadius, style: .continuous))
+                        .contextMenu {
+                            Button("Open", systemImage: "square.and.pencil") { open(trip) }
+                            Button("Delete", systemImage: "trash", role: .destructive) { pendingDelete = trip }
+                        }
+                        .accessibilityAction(named: "Delete") { pendingDelete = trip }
                 }
             }
         }
+    }
+
+    private func delete(_ trip: Trip) {
+        store.delete(trip.id)
+        pendingDelete = nil
+        Task { await engine.purgeUnusedPhotos(of: store) }
     }
 
     private func createTrip() {

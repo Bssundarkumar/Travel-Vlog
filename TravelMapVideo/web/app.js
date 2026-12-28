@@ -41,7 +41,7 @@ const valid = t => t && Array.isArray(t.stops) && t.stops.length > 1 && Array.is
 const hot = window.claude?.hot;
 function boot(d) { let t = d?.trip; if (!valid(t)) try { t = JSON.parse(localStorage.getItem(KEY)); } catch {} trip = valid(t) ? clean(t) : sample(); fields(); list(); changed(true); loadPhotos(); }
 hot?.snapshot?.(() => ({ trip }));
-const store = () => { try { localStorage.setItem(KEY, JSON.stringify(trip)); } catch {} ping(); };
+const store = () => { if (!host) try { localStorage.setItem(KEY, JSON.stringify(trip)); } catch {} ping(); }; // the app saves trips itself
 const placed = s => Number.isFinite(s.lat) && Number.isFinite(s.lng), isVia = i => i > 0 && i < trip.stops.length - 1 && trip.stops[i].via;
 const where = s => [...new Set([s.area, s.country])].filter(x => x && !(x === s.name || (x === s.area && x.includes(s.name)))).join(', ');
 const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -449,7 +449,7 @@ window.TV = {
   avatar(url) { Engine.avatar(typeof url === 'string' && url.startsWith('data:image/') ? url : null); return true; }, // the traveller's photo over the vehicle, or null for none
   journeyList() { return tl ? summary(tl) : ''; },
   undo() { const b = $('toast').lastElementChild; if (!$('toast').hidden && !b.hidden) b.click(); return true; },
-  async purge(keep) { if (locked) return 0; const k = new Set([...(keep || []), ...trip.stops.flatMap(s => s.photos || []), ...trip.shots.map(s => s.id)]); const keys = await idb('readonly', o => o.getAllKeys()); let n = 0; for (const id of keys || []) if (!k.has(id)) { idb('readwrite', o => o.delete(id)); pics.delete(id); n++; } return n; },
+  async purge(keep) { if (locked) return 0; try { localStorage.removeItem(KEY); } catch {} const k = new Set([...(keep || []), ...trip.stops.flatMap(s => s.photos || []), ...trip.shots.map(s => s.id)]); const keys = await idb('readonly', o => o.getAllKeys()); let n = 0; for (const id of keys || []) if (!k.has(id)) { idb('readwrite', o => o.delete(id)); pics.delete(id); n++; } return n; },
   legacy() { try { const t = JSON.parse(legacyText); return valid(t) && !t.sample ? clean(t) : null; } catch { return null; } }
 };
 if (hot?.ready) hot.ready(boot); else boot(hot?.data);
