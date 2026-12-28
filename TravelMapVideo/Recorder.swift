@@ -19,6 +19,16 @@ final class Recorder: NSObject, CLLocationManagerDelegate {
     /// On foot or on a bicycle the GPS is finer, so the line follows a trail's bends; in a car or a train it goes back to
     /// the coarser setting, which uses less battery.
     private var fine = false
+    /// Metres climbed so far, from the GPS heights: smoothed, and a rise counts once it is 3 m or more.
+    private var up = 0.0
+    private var lastAt: Double?
+    private var height: Double?
+    private var floor: Double?
+
+    /// What is being recorded, chosen when it starts: "road" (a trip by any means), "hike" or "bike". A hike or a ride
+    /// keeps the finer GPS throughout and makes every journey on foot or by bicycle (see fromTrack in web/app.js).
+    var kind: String { UserDefaults.standard.string(forKey: "recordingKind") ?? "road" }
+    private var outdoors: Bool { kind == "hike" || kind == "bike" }
     private var waiting: CheckedContinuation<Void, Never>?
 
     var isOn: Bool { UserDefaults.standard.bool(forKey: "recording") }
@@ -35,7 +45,7 @@ final class Recorder: NSObject, CLLocationManagerDelegate {
     }
 
     /// Starts recording; false when the person said no to location.
-    func start() async -> Bool {
+    func start(kind: String? = nil) async -> Bool {
         if manager.authorizationStatus == .notDetermined {
             await withCheckedContinuation { c in waiting = c; manager.requestWhenInUseAuthorization() }
         }
@@ -43,7 +53,9 @@ final class Recorder: NSObject, CLLocationManagerDelegate {
         if !isOn {
             try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? Data().write(to: file)
-            last = nil; count = 0; km = 0; started = Self.now(); setFine(false)
+            last = nil; count = 0; km = 0; started = Self.now(); up = 0; height = nil; floor = nil; lastAt = nil
+            UserDefaults.standard.set(["hike", "bike"].contains(kind ?? "") ? kind : "road", forKey: "recordingKind")
+            setFine(outdoors)
             UserDefaults.standard.set(started, forKey: "recordingStarted")
         }
         UserDefaults.standard.set(true, forKey: "recording")
@@ -57,10 +69,10 @@ final class Recorder: NSObject, CLLocationManagerDelegate {
         manager.stopUpdatingLocation()
     }
 
-    func clear() { stop(); try? FileManager.default.removeItem(at: file); last = nil; count = 0; km = 0; started = nil }
+    func clear() { stop(); try? FileManager.default.removeItem(at: file); last = nil; count = 0; km = 0; started = nil; up = 0; height = nil; floor = nil; lastAt = nil }
 
     func status() -> [String: Any] {
-        ["on": isOn, "points": count, "km": (km * 10).rounded() / 10, "since": started ?? 0,
+        ["on": isOn, "points": count, "km": (km * 10).rounded() / 10, "since": started ?? 0, "kind": kind, "up": up.rounded(), "last": lastAt ?? 0,
          "allowed": manager.authorizationStatus != .denied && manager.authorizationStatus != .restricted]
     }
 
@@ -86,20 +98,33 @@ final class Recorder: NSObject, CLLocationManagerDelegate {
     }
 
     private func begin() {
+        manager.activityType = outdoors ? .fitness : .otherNavigation
+        if outdoors { setFine(true) }
         manager.allowsBackgroundLocationUpdates = true
         manager.startUpdatingLocation()
     }
 
     private func reload() {
-        let p = points(); count = p.count / 4; km = 0
+        let p = points(); count = p.count / 4; km = 0; up = 0; height = nil; floor = nil; lastAt = nil
         started = UserDefaults.standard.object(forKey: "recordingStarted") as? Double
         var prev: CLLocation?
         for i in stride(from: 0, to: p.count, by: 4) {
             let here = CLLocation(latitude: p[i + 1], longitude: p[i + 2])
             if let prev { km += here.distance(from: prev) / 1000 }
+            if p[i + 3] > Self.noAltitude { climb(p[i + 3]) }
+            lastAt = p[i]
             prev = here
         }
         last = prev
+    }
+
+    /// Adds a height to the running climb: averaged with the ones before (GPS heights wobble by a few metres), and a rise
+    /// counted once it is 3 m above the lowest point since the last one counted.
+    private func climb(_ altitude: Double) {
+        let h = height.map { $0 * 0.75 + altitude * 0.25 } ?? altitude
+        height = h
+        guard let low = floor else { floor = h; return }
+        if h - low >= 3 { up += h - low; floor = h } else if h < low { floor = h }
     }
 
     private static func now(_ date: Date = Date()) -> Double {
@@ -110,14 +135,16 @@ final class Recorder: NSObject, CLLocationManagerDelegate {
         Task { @MainActor in
             for loc in locations where loc.horizontalAccuracy >= 0 && loc.horizontalAccuracy < 200 {
                 // walking or cycling (up to about 30 km/h) turns the finer GPS on; driving (over about 45 km/h) turns it off
-                if loc.speed >= 0 {
+                if loc.speed >= 0 && !outdoors {
                     if !fine && loc.speed > 0.5 && loc.speed < 8.5 { setFine(true) } else if fine && loc.speed > 12.5 { setFine(false) }
                 }
                 // on foot a point must be further from the last one than the GPS can be wrong, so standing still adds no zigzags
                 if let last, loc.distance(from: last) < (fine ? max(15, loc.horizontalAccuracy) : 40) { continue }
                 if let last { km += loc.distance(from: last) / 1000 }
-                last = loc; count += 1
-                let alt = loc.verticalAccuracy > 0 && loc.verticalAccuracy < 30 ? String(format: "%.1f", loc.altitude) : ""
+                last = loc; count += 1; lastAt = Self.now(loc.timestamp)
+                let known = loc.verticalAccuracy > 0 && loc.verticalAccuracy < 30
+                if known { climb(loc.altitude) }
+                let alt = known ? String(format: "%.1f", loc.altitude) : ""
                 let line = String(format: "%.0f,%.6f,%.6f,", Self.now(loc.timestamp), loc.coordinate.latitude, loc.coordinate.longitude) + alt + "\n"
                 if let h = try? FileHandle(forWritingTo: file) { h.seekToEndOfFile(); h.write(Data(line.utf8)); try? h.close() }
             }

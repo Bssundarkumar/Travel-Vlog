@@ -30,7 +30,7 @@ const S = (name, area, cc, country, lat, lng) => ({ name, area, cc, country, lat
 const sample = () => ({ title: 'Two weeks around the Med', unit: 'km', pace: 'normal', color: '#ff4b2e', sample: true, shots: [], modes: ['train', 'car', 'ship', 'plane'], stops: [S('Lisbon', '', 'PT', 'Portugal', 38.717, -9.133), S('Madrid', '', 'ES', 'Spain', 40.417, -3.703), S('Barcelona', 'Catalonia', 'ES', 'Spain', 41.389, 2.159), S('Rome', 'Lazio', 'IT', 'Italy', 41.892, 12.511), S('Athens', '', 'GR', 'Greece', 37.984, 23.728)] });
 const KEY = 'travel-map-video:trip'; let trip, open = -1, routes = [], tl = null, now = 0, playing = false, locked = false, version = 0;
 const num = (x, m) => Number.isFinite(x) && Math.abs(x) <= m, str = (x, n = 80) => typeof x === 'string' ? x.slice(0, n) : '';
-const clean = t => ({ title: str(t.title, 60), unit: t.unit === 'mi' ? 'mi' : 'km', pace: ['quick', 'slow'].includes(t.pace) ? t.pace : 'normal', color: COLORS.some(c => c[0] === t.color) ? t.color : COLORS[0][0], sample: !!t.sample, face: !!t.face, built: !!t.built, recorded: !!t.recorded, shots: (Array.isArray(t.shots) ? t.shots : []).filter(s => typeof s?.id === 'string').slice(0, 30).map(s => ({ id: s.id, ...(num(s.at, 1e14) ? { at: s.at } : {}), ...(num(s.lat, 84) && num(s.lng, 180) ? { lat: s.lat, lng: s.lng } : {}) })),
+const clean = t => ({ title: str(t.title, 60), unit: t.unit === 'mi' ? 'mi' : 'km', pace: ['quick', 'slow'].includes(t.pace) ? t.pace : 'normal', color: COLORS.some(c => c[0] === t.color) ? t.color : COLORS[0][0], sample: !!t.sample, face: !!t.face, ...(['hike', 'bike'].includes(t.kind) ? { kind: t.kind } : {}), built: !!t.built, recorded: !!t.recorded, shots: (Array.isArray(t.shots) ? t.shots : []).filter(s => typeof s?.id === 'string').slice(0, 30).map(s => ({ id: s.id, ...(num(s.at, 1e14) ? { at: s.at } : {}), ...(num(s.lat, 84) && num(s.lng, 180) ? { lat: s.lat, lng: s.lng } : {}) })),
   ...(num(t.len, 600) && t.len >= 10 ? { len: Math.round(t.len) } : {}), map: ['hybrid', 'standard'].includes(t.map) ? t.map : 'satellite', style: Engine.STYLES.includes(t.style) ? t.style : 'classic', shape: Engine.SHAPES.includes(t.shape) ? t.shape : 'tall',
   tracks: Object.fromEntries(Object.entries(t.tracks && typeof t.tracks === 'object' ? t.tracks : {}).filter(([k, v]) => Array.isArray(v?.path) && v.path.length >= 4 && v.path.length <= 4000 && v.path.every(Number.isFinite) && num(v.km, 4e4)).slice(0, 30).map(([k, v]) => [k, { path: v.path, km: v.km, ...(num(v.h, 1e4) ? { h: v.h } : {}), ...(Array.isArray(v.alt) && v.alt.length === v.path.length / 2 && v.alt.every(a => num(a, 1e4)) && num(v.up, 1e5) && num(v.top, 1e4) ? { alt: v.alt, up: v.up, top: v.top } : {}) }])),
   captions: Object.fromEntries(Object.entries(t.captions && typeof t.captions === 'object' ? t.captions : {}).filter(([k, v]) => typeof v === 'string' && v.trim()).slice(0, 60).map(([k, v]) => [k, v.slice(0, 40)])),
@@ -281,7 +281,7 @@ async function changed(first) {
   for (const [k, p] of pics) p.caption = trip.captions?.[k] || '';
   const when = stops.map(s => Math.min(...(s.photos || []).map(k => trip.times?.[k]).filter(Boolean), Infinity)); put.forEach((o, i) => { const at = trip.shots[i].at; if (o.stop !== undefined && at && at < when[o.stop]) when[o.stop] = at; }); when.forEach((t, i) => { if (!isFinite(t)) when[i] = 0; });
   stops.forEach((s, i) => { const inp = $('d' + st.indexOf(s)); if (inp && document.activeElement !== inp) { const t = s.at || when[i]; inp.value = t ? ymd(t) : ''; inp.classList.toggle('auto', !s.atSet && !!t); } }); // show the dates worked out from photos
-  const plan = { title: trip.title.trim() || 'My trip', map: trip.map, unit: trip.unit, pace: trip.pace, color: trip.color, style: trip.style, shape: trip.shape, face: trip.face, stops: stops.map((s, i) => ({ ...s, at: s.at || when[i] || undefined, k: st.indexOf(s), sub: where(s), pics: [...(s.photos || []).map(k => pics.get(k)).filter(Boolean), ...auto[i]] })), legs };
+  const plan = { title: trip.title.trim() || 'My trip', map: trip.map, unit: trip.unit, pace: trip.pace, color: trip.color, style: trip.style, shape: trip.shape, face: trip.face, kind: trip.kind, stops: stops.map((s, i) => ({ ...s, at: s.at || when[i] || undefined, k: st.indexOf(s), sub: where(s), pics: [...(s.photos || []).map(k => pics.get(k)).filter(Boolean), ...auto[i]] })), legs };
   tl = Engine.build(plan);
   if (trip.len) { // a chosen length: the pace is scaled until the video fits it (the opening and the end card keep their 9 s)
     let speed = 1; for (let n = 0; n < 4 && Math.abs(tl.dur - trip.len) > .25; n++) { speed = Math.max(.3, Math.min(3, speed * Math.max(1, trip.len - 9) / Math.max(1, tl.dur - 9))); tl = Engine.build({ ...plan, speed, len: trip.len }); } }
@@ -341,8 +341,10 @@ function heights(seg, d) {
 }
 // metres climbed, counting a rise only once it is 3 m or more, so the wobble left after smoothing isn't added up
 const climbed = h => { let up = 0, ref = h[0]; for (const x of h) { if (x - ref >= 3) { up += x - ref; ref = x; } else if (x < ref) ref = x; } return up; };
-// flat is [seconds, lat, lng, ...] (w = 3) or [seconds, lat, lng, altitude, ...] (w = 4, as the app records; -100000 is unknown)
-async function fromTrack(flat, w = 3) {
+// flat is [seconds, lat, lng, ...] (w = 3) or [seconds, lat, lng, altitude, ...] (w = 4, as the app records; -100000 is unknown).
+// kind is what was chosen when the recording started: 'road' (or nothing) guesses how you travelled from your speed;
+// 'hike' and 'bike' make every journey on foot or by bicycle, with a hike's or a ride's smaller places however far you go.
+async function fromTrack(flat, w = 3, kind = '') {
   const P = []; for (let i = 0; i + w - 1 < flat.length; i += w) P.push({ t: flat[i], lat: flat[i + 1], lng: flat[i + 2], alt: w > 3 && flat[i + 3] > -1e4 ? flat[i + 3] : null });
   const d = (a, b) => KM(a.lng, a.lat, b.lng, b.lat), kmh = (a, b) => d(a, b) / Math.max(1, b.t - a.t) * 3600;
   // a phone's first fix, or a single bad one, can be hundreds of metres off: drop a point that only an impossibly fast
@@ -354,14 +356,14 @@ async function fromTrack(flat, w = 3) {
   let span = 0; for (const p of P) span = Math.max(span, d(P[0], p)); if (run[n - 1] < .3 || span < .15) return null;
   // the scales: a road trip keeps its old ones (a stay of 40 minutes within 3 km, places at least 15 km apart); a hike,
   // a ride or a day in town stops for 20 minutes within 150 m, and its places only need to be a part of the trip apart
-  const big = span > 40, STAY = (big ? 40 : 20) * 60, R = big ? 3 : .15, GAP = Math.min(15, Math.max(.25, span * .15));
+  const out = kind === 'hike' || kind === 'bike', big = !out && span > 40, STAY = (big ? 40 : 20) * 60, R = big ? 3 : .15, GAP = Math.min(15, Math.max(.25, span * .15));
   const st = [{ a: 0, b: 0 }];
   for (let i = 0; i < n - 1;) { let j = i; while (j + 1 < n && d(P[i], P[j + 1]) < R) j++;
     if (j > i && P[j].t - P[i].t >= STAY) { // the place is where you spent the longest still; the journeys end and start near it
       let c = i; for (let k = i; k < j; k++) if (P[k + 1].t - P[k].t > P[c + 1].t - P[c].t) c = k; let a = i, b = j; while (a < c && d(P[a], P[c]) >= R / 3) a++; while (b > c && d(P[b], P[c]) >= R / 3) b--;
       st.push({ a, b }); i = j + 1; } else i++; }
   st.push({ a: n - 1, b: n - 1 });
-  for (let i = 1; i < st.length; i++) { const x = st[i - 1], y = st[i]; if (y.a <= x.b || (d(P[x.b], P[y.a]) < GAP && along(x.b, y.a) < 3 * GAP)) { x.b = Math.max(x.b, y.b); st.splice(i--, 1); } } // too close to count as a journey
+  for (let i = 1; i < st.length; i++) { const x = st[i - 1], y = st[i]; if (y.a <= x.b || (d(P[x.b], P[y.a]) < GAP && along(x.b, y.a) < 3 * GAP && !(st.length === 2 && along(x.b, y.a) >= .3))) { x.b = Math.max(x.b, y.b); st.splice(i--, 1); } } // too close to count as a journey (but a short loop or out-and-back of 300 m or more is kept: see below)
   if (st.length === 2 && d(P[st[0].b], P[st[1].a]) < GAP) { // back where you began: the farthest point becomes a place
     let f = st[0].b; for (let i = st[0].b; i <= st[1].a; i++) if (d(P[st[0].b], P[i]) > d(P[st[0].b], P[f])) f = i;
     if (d(P[st[0].b], P[f]) < .1) return null; st.splice(1, 0, { a: f, b: f }); }
@@ -372,16 +374,16 @@ async function fromTrack(flat, w = 3) {
     const hs = heights(seg, d), alt = [];
     seg.forEach((p, j) => { if (j) km += d(seg[j - 1], p); if (j % k === 0 || j === seg.length - 1) { path.push(p.lng, p.lat); if (hs) alt.push(Math.round(hs[j])); } });
     const h = Math.max(.02, (seg.at(-1).t - seg[0].t) / 3600);
-    modes.push(howFrom(seg, d)); tracks[tkey(stops[i - 1], stops[i])] = { path, km: Math.round(km * 100) / 100, h: Math.round(h * 100) / 100, ...(hs ? { alt, up: Math.round(climbed(hs)), top: Math.round(Math.max(...hs)) } : {}) }; }
+    modes.push(kind === 'hike' ? 'walk' : kind === 'bike' ? 'cycle' : howFrom(seg, d)); tracks[tkey(stops[i - 1], stops[i])] = { path, km: Math.round(km * 100) / 100, h: Math.round(h * 100) / 100, ...(hs ? { alt, up: Math.round(climbed(hs)), top: Math.round(Math.max(...hs)) } : {}) }; }
   const land = [...new Set(stops.map(s => s.country).filter(Boolean))], when = new Date(P[0].t * 1000).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-  const what = big ? '' : { walk: 'Walk', cycle: 'Ride' }[modes.every(m => m === modes[0]) && modes[0]] || '', home = !big && stops[0].name !== 'My place' ? stops[0].name : '';
-  return { stops, modes, tracks, title: what && home ? `${what} from ${home}, ${when}` : (land.length && land.length < 3 ? land.join(' and ') + ', ' : '') + when };
+  const what = kind === 'hike' ? 'Hike' : kind === 'bike' ? 'Ride' : big ? '' : { walk: 'Walk', cycle: 'Ride' }[modes.every(m => m === modes[0]) && modes[0]] || '', home = !big && stops[0].name !== 'My place' ? stops[0].name : '';
+  return { stops, modes, tracks, ...(out ? { kind } : {}), title: what && home ? `${what} from ${home}, ${when}` : (land.length && land.length < 3 ? land.join(' and ') + ', ' : '') + when };
 }
 if (REC) {
   $('recgo').onclick = async () => { const st = await REC.status().catch(() => null);
     if (!st?.on) { const ok = await REC.start().catch(() => null); if (!ok) say('Location is off for Travel Vlog. Turn it on in Settings, Travel Vlog, Location, then try again.'); return recShow(); }
-    await REC.stop(); recShow(); const t = await fromTrack(await REC.points().catch(() => []), 4); if (!t) return say(NO_JOURNEY);
-    const old = structuredClone(trip); trip = { ...trip, sample: false, built: false, recorded: true, title: t.title.slice(0, 60), stops: t.stops, modes: t.modes, tracks: { ...t.tracks }, shots: [] }; open = -1; now = .5; say(''); fields(); list(); await changed(); toast(`Trip made from your route: ${t.stops.length} places`, old); };
+    await REC.stop(); recShow(); const t = await fromTrack(await REC.points().catch(() => []), 4, (await REC.status().catch(() => null))?.kind); if (!t) return say(NO_JOURNEY);
+    const old = structuredClone(trip); trip = { ...trip, sample: false, built: false, recorded: true, title: t.title.slice(0, 60), stops: t.stops, modes: t.modes, tracks: { ...t.tracks }, shots: [], kind: t.kind }; open = -1; now = .5; say(''); fields(); list(); await changed(); toast(`Trip made from your route: ${t.stops.length} places`, old); };
   $('recdrop').onclick = async () => { await REC.clear().catch(() => {}); recShow(); note('Recording discarded'); };
   document.addEventListener('visibilitychange', () => document.hidden || recShow()); recShow();
 }
@@ -514,8 +516,8 @@ window.TV = {
   async addStopPhotos(i) { const s = trip.stops[i]; if (!s || !placed(s)) throw Error('Choose this place first.'); photoFor = i; await watch($('f' + i), () => pickInto('files', MAX - (s.photos?.length || 0))); return state(); },
   async addTripPhotos() { await watch($('trip-add'), () => pickInto('tripfiles', Math.max(0, 30 - trip.shots.length))); return state(); },
   async buildFromPhotos() { say(''); const before = trip; await watch($('build'), () => pickInto('buildfiles', 400)); return { built: trip !== before && trip.built, message: said() }; },
-  async fromRecording() { say(''); const t = await fromTrack(await window.nativeRec.points().catch(() => []), 4); if (!t) return { built: false, message: NO_JOURNEY };
-    trip = { ...trip, sample: false, built: false, recorded: true, title: t.title.slice(0, 60), stops: t.stops, modes: t.modes, tracks: { ...t.tracks }, shots: [] }; open = -1; now = .5; fields(); list(); await changed(); return { built: true, message: '' }; },
+  async fromRecording() { say(''); const t = await fromTrack(await window.nativeRec.points().catch(() => []), 4, (await window.nativeRec.status().catch(() => null))?.kind); if (!t) return { built: false, message: NO_JOURNEY };
+    trip = { ...trip, sample: false, built: false, recorded: true, title: t.title.slice(0, 60), stops: t.stops, modes: t.modes, tracks: { ...t.tracks }, shots: [], kind: t.kind }; open = -1; now = .5; fields(); list(); await changed(); return { built: true, message: '' }; },
   playPreview() { if (!tl || locked) return false; if (!playing && now > 0 && !play.used) now = 0; play.used = 1; play(); return true; },
   pausePreview() { pause(); return true; },
   seek(t) { if (!tl) return false; pause(); play.used = 1; now = Math.max(0, Math.min(tl.dur - .01, +t || 0)); paint(); tick(true); return true; },
