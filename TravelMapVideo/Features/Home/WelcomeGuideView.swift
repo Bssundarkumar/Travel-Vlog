@@ -81,7 +81,7 @@ struct WelcomeGuideView: View {
             GuideRow(systemImage: "photo.on.rectangle.angled", tint: AppColors.sunset, title: "Create from Photos",
                      text: "Pick photos from your trip. Travel Vlog reads where and when each was taken and builds the route for you.")
             GuideRow(systemImage: "record.circle", tint: AppColors.coral, title: "Record a Journey",
-                     text: "Start recording when you set off. Your real route is followed with GPS, then turned into a trip.")
+                     text: "Start recording when you set off on a road trip, a hike or a bike ride. Your real route is followed with GPS, then turned into a trip.")
             Text("All three are on the Home screen. Your trips are saved on the Trips tab.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
