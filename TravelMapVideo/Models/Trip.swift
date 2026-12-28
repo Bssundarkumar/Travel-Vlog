@@ -26,7 +26,7 @@ struct TripDoc: Codable, Equatable {
     var color = "#ff4b2e"
     var style = "classic"
     var shape = "tall"
-    /// How the photos at a place come and go: "stack", "fade", "slide", "flip", "drop" or "circle" (Engine.REVEALS in web/engine.js).
+    /// How the photos at a place come and go: "stack", "fade", "slide", "flip", "drop", "circle" or "collage" (Engine.REVEALS in web/engine.js).
     var reveal = "stack"
     var sample = false
     /// Shows the traveller's photo (Settings > Your photo) above the vehicle. Off unless chosen for this trip.

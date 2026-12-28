@@ -236,6 +236,7 @@ struct VideoStepView: View {
         ("flip", "Flip", "The print turns over to show the next photo."),
         ("drop", "Drop", "Instant prints drop onto a loose pile."),
         ("circle", "Circle", "Each photo opens as a circle growing out of the pin."),
+        ("collage", "Collage", "A place's photos gather into one collage, up to 5 at a time."),
     ]
 
     private var shapeNote: String {

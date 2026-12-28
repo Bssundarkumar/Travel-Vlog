@@ -266,7 +266,23 @@ gl_FragColor=vec4(o,k);}` });
   function marks(g, c, tl, t, r = 27) { for (const l of tl.legs) for (const s of l.shots) { const k = ss(s.T + tl.SH * .84, s.T + tl.SH, t); if (!k) continue; const q = project(c, s.x, s.y); if (!q || q[0] < -40 || q[0] > FW + 40 || q[1] < -40 || q[1] > FH + 40) continue;
     g.save(); g.globalAlpha = k; g.beginPath(); g.arc(q[0], q[1], (r + 5) * k, 0, 7); g.fillStyle = '#fff'; g.fill(); g.beginPath(); g.arc(q[0], q[1], r * k, 0, 7); g.clip(); g.drawImage(s.pic.thumb, q[0] - r, q[1] - r, r * 2, r * 2); g.restore(); } }
   // How the photos at a place come and go. "stack" is the first one: prints fly out of the pin, stack up, then slip back into it.
-  const REVEALS = ['stack', 'fade', 'slide', 'flip', 'drop', 'circle'];
+  const REVEALS = ['stack', 'fade', 'slide', 'flip', 'drop', 'circle', 'collage'];
+  // Collage cells for 2 to 5 photos, as [x, y, width, height] in a box 880 x 860 (on the tall frame)
+  const CELLS = [null, null, [[0, 0, 1, .5], [0, .5, 1, .5]], [[0, 0, 1, .56], [0, .56, .5, .44], [.5, .56, .5, .44]], [[0, 0, .5, .5], [.5, 0, .5, .5], [0, .5, .5, .5], [.5, .5, .5, .5]],
+    [[0, 0, .5, .5], [.5, 0, .5, .5], [0, .5, 1 / 3, .5], [1 / 3, .5, 1 / 3, .5], [2 / 3, .5, 1 / 3, .5]]];
+  function collage(g, q, x, out, PH, pics) { // the photos fly out of the pin one by one into a layout that fills, then all slip back into it
+    const n = Math.min(pics.length, 5), BW = 880 * Z, BH = 860 * Z, X = FW / 2, Y = yt(600), gap = 9 * Z, o3 = out * out;
+    pics.slice(0, 5).forEach((ph, i) => { const a = x - .5 - i * PH; if (a <= 0) return; const im = ph.get(); if (!im) return void ph.load();
+      let [cx0, cy0, cw, chh] = n < 2 ? [0, 0, 1, 1] : CELLS[n][i], w = cw * BW - 2 * gap, h = chh * BH - 2 * gap;
+      if (n < 2) { const ar = im.width / im.height; w = Math.min(800 * Z, 860 * Z * ar); h = w / ar; }
+      const tx = X - BW / 2 + (cx0 + cw / 2) * BW, ty = Y - BH / 2 + (cy0 + chh / 2) * BH, e = ss(0, .62, a), f = e * (1 - o3), k = mix(.15, 1, e) * mix(1, .1, o3), rot = [-.012, .01, .008, -.01, .014][i] * f + (1 - e) * (i % 2 ? -.3 : .3);
+      g.save(); g.globalAlpha = cl(a / .22) * (1 - ss(.8, 1, out)); g.translate(mix(q[0], tx, f), mix(q[1], ty, f)); g.rotate(rot); g.scale(k, k);
+      const b = 12 * Z; g.shadowColor = 'rgba(0,10,20,.45)'; g.shadowBlur = 30 * S; g.shadowOffsetY = 10 * S; g.fillStyle = ST.frame || '#fff'; g.fillRect(-w / 2 - b, -h / 2 - b, w + 2 * b, h + 2 * b); g.shadowColor = 'transparent';
+      const z = 1 + .05 * a / (PH * n + 1), car = w / h, iar = im.width / im.height, sw = (iar > car ? im.height * car : im.width) / z, sh = (iar > car ? im.height : im.width / car) / z; // cover the cell, slowly closing in
+      g.drawImage(im, (im.width - sw) / 2, (im.height - sh) / 2, sw, sh, -w / 2, -h / 2, w, h);
+      if (ph.caption) { const fz = Math.round((ST.paper ? 44 : 36) * Z); g.font = `${ST.paper ? 400 : 600} ${fz}px ${ST.cap}, "Barlow Condensed", cursive`; const tw = Math.min(g.measureText(ph.caption).width, w - 40 * Z); g.fillStyle = 'rgba(255,255,255,.92)'; g.fillRect(-tw / 2 - 16 * Z, h / 2 - fz - 30 * Z, tw + 32 * Z, fz + 18 * Z); g.fillStyle = ST.ink; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ph.caption, 0, h / 2 - fz / 2 - 21 * Z, w - 40 * Z); }
+      if (ph.credit) credit(g, ph.credit, w, h); g.restore(); });
+  }
   function print(g, ph, im, w, h, cap, z, dim) { // one print centred on the origin: paper, the picture slowly closing in, caption, credit
     g.shadowColor = 'rgba(0,10,20,.5)'; g.shadowBlur = 46 * S; g.shadowOffsetY = 16 * S; g.fillStyle = ST.frame || '#fff'; g.fillRect(-w / 2 - 22, -h / 2 - 22, w + 44, h + 44 + cap); g.shadowColor = 'transparent';
     if (cap && ph.caption) { g.fillStyle = ST.ink; g.textAlign = 'center'; g.textBaseline = 'middle'; let f = (ST.paper ? 60 : 50) * Z; do g.font = `${ST.paper ? 400 : 600} ${f}px ${ST.cap}, "Barlow Condensed", cursive`; while (g.measureText(ph.caption).width > w - 20 && (f -= 2) > 26); g.fillText(ph.caption, 0, h / 2 + 22 + cap / 2 - 8); }
@@ -274,6 +290,7 @@ gl_FragColor=vec4(o,k);}` });
   }
   function photos(g, c, s, x, T1, PH, how) { // x: seconds into the stay, T1: the stay's length
     const q = project(c, s.x, s.y) || [FW / 2, yb(1330)], out = ss(T1 - .7, T1 - .12, x), o3 = out * out, n = s.pics.length, X = FW / 2, Y = yt(640);
+    if (how === 'collage') return collage(g, q, x, out, PH, s.pics);
     s.pics.forEach((ph, i) => { const a = x - .5 - i * PH; if (a <= 0) return; const im = ph.get(); if (!im) return void ph.load();
       const nx = i < n - 1 ? a - PH : -1, last = i === n - 1, ar = im.width / im.height, w = Math.min(800, 860 * ar) * Z, h = w / ar, cap = ph.caption ? 96 * Z : 0, z = 1 + .035 * a / (PH + 1);
       g.save();
