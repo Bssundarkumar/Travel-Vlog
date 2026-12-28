@@ -26,6 +26,8 @@ struct TripDoc: Codable, Equatable {
     var color = "#ff4b2e"
     var style = "classic"
     var shape = "tall"
+    /// How the photos at a place come and go: "stack", "fade", "slide", "flip", "drop", "circle" or "collage" (Engine.REVEALS in web/engine.js).
+    var reveal = "stack"
     var sample = false
     /// Shows the traveller's photo (Settings > Your photo) above the vehicle. Off unless chosen for this trip.
     var face = false
@@ -55,6 +57,7 @@ struct TripDoc: Codable, Equatable {
         color = try c.decodeIfPresent(String.self, forKey: .color) ?? "#ff4b2e"
         style = try c.decodeIfPresent(String.self, forKey: .style) ?? "classic"
         shape = try c.decodeIfPresent(String.self, forKey: .shape) ?? "tall"
+        reveal = try c.decodeIfPresent(String.self, forKey: .reveal) ?? "stack"
         sample = try c.decodeIfPresent(Bool.self, forKey: .sample) ?? false
         face = try c.decodeIfPresent(Bool.self, forKey: .face) ?? false
         built = try c.decodeIfPresent(Bool.self, forKey: .built) ?? false
