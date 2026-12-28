@@ -17,8 +17,12 @@ final class AppSettings {
     var appearance: Appearance { didSet { defaults.set(appearance.rawValue, forKey: "appearance") } }
     /// "km" or "mi", for new trips.
     var unit: String { didSet { defaults.set(unit, forKey: "unit") } }
-    /// "tall", "square" or "wide", for new trips.
+    /// "tall", "portrait" (4:5), "square" or "wide", for new trips.
     var shape: String { didSet { defaults.set(shape, forKey: "shape") } }
+    /// The video's short side in pixels: 1080, 1440 or 2160 (4K). A phone that can't make it makes the next size down.
+    var exportResolution: Int { didSet { defaults.set(exportResolution, forKey: "exportResolution") } }
+    /// 30 or 60 frames per second.
+    var exportFPS: Int { didSet { defaults.set(exportFPS, forKey: "exportFPS") } }
 
     /// The traveller's own photo, a small square JPEG shown in a circle above the vehicle on every trip's map and
     /// video. Kept as a file next to the trips; nil when none is set.
@@ -62,5 +66,8 @@ final class AppSettings {
         appearance = Appearance(rawValue: defaults.string(forKey: "appearance") ?? "") ?? .system
         unit = defaults.string(forKey: "unit") ?? (Locale.current.measurementSystem == .metric ? "km" : "mi")
         shape = defaults.string(forKey: "shape") ?? "tall"
+        let res = defaults.integer(forKey: "exportResolution")
+        exportResolution = [1080, 1440, 2160].contains(res) ? res : 1080
+        exportFPS = defaults.integer(forKey: "exportFPS") == 60 ? 60 : 30
     }
 }

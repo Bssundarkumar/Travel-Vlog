@@ -57,6 +57,9 @@ CHECKS = {
     "build from photos: a day in one city gives its sights":
         """(async () => { const t = await plan([P(48.8611, 2.3358, [9, 30]), P(48.8606, 2.3376, [10, 40]), P(48.8584, 2.2945, [13, 30]), P(48.858, 2.295, [14, 20]), P(48.853, 2.3499, [17])]);
             return same(t && t.stops.length, 3) || same(t.modes[0], 'walk'); })()""",
+    "a chosen video length is kept":
+        """(async () => { const S = (name, lat, lng) => ({ name, lat, lng, photos: [] }), doc = { title: 'x', modes: ['car', 'train'], stops: [S('Lisbon', 38.717, -9.133), S('Madrid', 40.417, -3.703), S('Barcelona', 41.389, 2.159)] };
+            const out = []; for (const len of [20, 45]) out.push(Math.round((await TV.load({ ...doc, len }, 'test')).dur)); return same(out, [20, 45]); })()""",
     "build from photos: photos from one spot make no trip":
         "(async () => same(await plan([P(48.8606, 2.3376, [9]), P(48.8607, 2.3377, [11])]), null))()",
 }
