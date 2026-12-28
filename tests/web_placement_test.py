@@ -114,6 +114,8 @@ CHECKS = {
     "recording: a hike opens and keeps its kind":
         """(async () => { const t = await fromTrack(withAlt(rec([46.62, 7.9], [[[46.65, 7.93], 3.5, 40], [[46.62, 7.9], 4]]), k => 1000 + 400 * Math.min(1, k / 4.08)), 4, 'hike');
             await TV.load({ title: t.title, stops: t.stops, modes: t.modes, tracks: t.tracks, kind: t.kind }, 'test'); return same(JSON.parse(localStorage.getItem('travel-map-video:trip') || '{}').kind, 'hike'); })()""",
+    "recording: a short out-and-back walk of 500 m makes a trip with its turnaround":
+        "(async () => same(shape(await fromTrack(rec([46.62, 7.9], [[[46.622, 7.9015], 2.5], [[46.62, 7.9], 2.5]]), 3, 'hike')), { n: 3, modes: ['walk', 'walk'] }))()",
     "recording: standing in one spot makes no trip":
         "(async () => same(await fromTrack(rec([48.8606, 2.3376], [[[48.8607, 2.3377], 3, 90]])), null))()",
 }

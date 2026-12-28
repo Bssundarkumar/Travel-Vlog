@@ -50,7 +50,7 @@ struct RecordingView: View {
                 }
 
                 if !on {
-                    Picker("What are you recording?", selection: $choice) {
+                    SwiftUI.Picker("What are you recording?", selection: $choice) {
                         ForEach(Self.kinds, id: \.id) { k in Label(k.name, systemImage: k.icon).tag(k.id) }
                     }
                     .pickerStyle(.segmented)

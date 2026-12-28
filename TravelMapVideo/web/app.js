@@ -363,7 +363,7 @@ async function fromTrack(flat, w = 3, kind = '') {
       let c = i; for (let k = i; k < j; k++) if (P[k + 1].t - P[k].t > P[c + 1].t - P[c].t) c = k; let a = i, b = j; while (a < c && d(P[a], P[c]) >= R / 3) a++; while (b > c && d(P[b], P[c]) >= R / 3) b--;
       st.push({ a, b }); i = j + 1; } else i++; }
   st.push({ a: n - 1, b: n - 1 });
-  for (let i = 1; i < st.length; i++) { const x = st[i - 1], y = st[i]; if (y.a <= x.b || (d(P[x.b], P[y.a]) < GAP && along(x.b, y.a) < 3 * GAP)) { x.b = Math.max(x.b, y.b); st.splice(i--, 1); } } // too close to count as a journey
+  for (let i = 1; i < st.length; i++) { const x = st[i - 1], y = st[i]; if (y.a <= x.b || (d(P[x.b], P[y.a]) < GAP && along(x.b, y.a) < 3 * GAP && !(st.length === 2 && along(x.b, y.a) >= .3))) { x.b = Math.max(x.b, y.b); st.splice(i--, 1); } } // too close to count as a journey (but a short loop or out-and-back of 300 m or more is kept: see below)
   if (st.length === 2 && d(P[st[0].b], P[st[1].a]) < GAP) { // back where you began: the farthest point becomes a place
     let f = st[0].b; for (let i = st[0].b; i <= st[1].a; i++) if (d(P[st[0].b], P[i]) > d(P[st[0].b], P[f])) f = i;
     if (d(P[st[0].b], P[f]) < .1) return null; st.splice(1, 0, { a: f, b: f }); }
