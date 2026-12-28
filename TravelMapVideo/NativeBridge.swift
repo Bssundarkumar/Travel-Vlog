@@ -143,8 +143,11 @@ final class NativeBridge: NSObject, WKScriptMessageHandlerWithReply {
             }
             seen.append(spot)
             let name = place.name ?? place.street ?? place.town ?? q
-            var area = [place.street == name ? nil : place.street, place.town].compactMap { $0 }.filter { !$0.isEmpty && $0 != name }.joined(separator: ", ")
-            if area.isEmpty { area = place.region ?? "" }
+            // street and town, else the wider area, each part once and without the place's own name or its country
+            var parts = [place.street, place.town].compactMap { $0 }
+            if parts.allSatisfy({ $0 == name }) { parts.append(place.region ?? "") }
+            var seenPart = Set([name, place.country ?? ""])
+            let area = parts.flatMap { $0.components(separatedBy: ", ") }.filter { !$0.isEmpty && seenPart.insert($0).inserted }.joined(separator: ", ")
             out.append(["name": name, "area": area, "country": place.country ?? "", "cc": place.cc ?? "",
                         "lat": spot.coordinate.latitude, "lng": spot.coordinate.longitude, "poi": place.poi])
             if out.count == 5 { break }
