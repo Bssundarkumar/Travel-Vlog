@@ -145,6 +145,8 @@ final class Recorder: NSObject, CLLocationManagerDelegate {
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         Task { @MainActor in
             for loc in locations where loc.horizontalAccuracy >= 0 && loc.horizontalAccuracy < 200 {
+                // a remembered fix from before the recording began (where the device last was) is not part of the route
+                if let started, Self.now(loc.timestamp) < started - 5 { continue }
                 // walking or cycling (up to about 30 km/h) turns the finer GPS on; driving (over about 45 km/h) turns it off
                 if loc.speed >= 0 && !outdoors {
                     if !fine && loc.speed > 0.5 && loc.speed < 8.5 { setFine(true) } else if fine && loc.speed > 12.5 { setFine(false) }

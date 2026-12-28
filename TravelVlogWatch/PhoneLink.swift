@@ -41,6 +41,11 @@ final class PhoneLink: NSObject, WCSessionDelegate {
         problem = nil
         defer { count() }
         guard WCSession.isSupported(), WCSession.default.activationState == .activated else { return }
+        // Without the iPhone app the file would be dropped on arrival, so it waits here.
+        guard WCSession.default.isCompanionAppInstalled else {
+            if !files().isEmpty { problem = "Travel Vlog isn't on your iPhone. Your journey waits here until it is." }
+            return
+        }
         let going = Set(WCSession.default.outstandingFileTransfers.map { $0.file.fileURL.lastPathComponent })
         for file in files() where !going.contains(file.lastPathComponent) {
             let parts = file.deletingPathExtension().lastPathComponent.split(separator: "-")
@@ -58,6 +63,10 @@ final class PhoneLink: NSObject, WCSessionDelegate {
     private func count() { waiting = files().count }
 
     nonisolated func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {
+        Task { @MainActor in flush() }
+    }
+
+    nonisolated func sessionCompanionAppInstalledDidChange(_ session: WCSession) {
         Task { @MainActor in flush() }
     }
 
