@@ -137,7 +137,8 @@ gl_FragColor=vec4(o,k);}` });
     let h = 0; legs.forEach(l => h += l.hours ?? (l.km / (SPEED[l.mode] || 60) + (l.mode === 'plane' ? 1.5 : 0)));
     const i = legs.reduce((a, l, j) => l.km > legs[a].km ? j : a, 0), H = h < 1 ? `${Math.max(1, Math.round(h * 60))} min` : h < 48 ? `${Math.round(h)} h` : `${Math.round(h / 24)} days`;
     const firstDay = stops.find(s => s.at)?.at, lastDay = [...stops].reverse().find(s => s.at)?.at, days = firstDay && lastDay ? Math.floor(lastDay / 864e5) - Math.floor(firstDay / 864e5) + 1 : 0;
-    return { flags: [...new Set(stops.map(s => flag(s.cc)).filter(Boolean))].join(' '), line: [days > 1 ? `${days} days` : days === 1 ? '1 day' : '', `${legs.some(l => l.hours) ? '' : 'about '}${H} on the way`, legs.length > 1 ? `longest: ${stops[i].name} → ${stops[i + 1].name}` : ''].filter(Boolean).join('   ·   ') };
+    const hill = legs.filter(l => l.alt), up = hill.reduce((a, l) => a + l.up, 0), climb = up >= 10 ? [`↑ ${height(trip, up)} climbed`, `highest ${height(trip, Math.max(...hill.map(l => l.top)))}`] : [];
+    return { flags: [...new Set(stops.map(s => flag(s.cc)).filter(Boolean))].join(' '), line: [days > 1 ? `${days} days` : days === 1 ? '1 day' : '', `${legs.some(l => l.hours) ? '' : 'about '}${H} on the way`, ...climb, !climb.length && legs.length > 1 ? `longest: ${stops[i].name} → ${stops[i + 1].name}` : ''].filter(Boolean).join('   ·   ') };
   }
   // "Day 2 · Tue 3 Jun" over a place's sign, when the trip knows when you got there (times are local wall-clock, kept as UTC)
   const range = stops => { const t = stops.map(s => s.at).filter(Boolean); if (!t.length) return ''; const a = new Date(Math.min(...t)), b = new Date(Math.max(...t)), o = { timeZone: 'UTC' }, f = (d, x) => d.toLocaleDateString('en-GB', { ...o, ...x });
@@ -152,17 +153,21 @@ gl_FragColor=vec4(o,k);}` });
       const xs = [], ys = [], ds = [0], p = l.path; let sh = i ? Math.round(legs[i - 1].xs.at(-1) - mx(p[0])) : 0;
       for (let j = 0; j < p.length; j += 2) { xs.push(mx(p[j]) + sh); ys.push(my(p[j + 1])); if (j) ds.push(ds.at(-1) + Math.hypot(xs.at(-1) - xs.at(-2), ys.at(-1) - ys.at(-2))); }
       const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-      legs.push({ ...l, xs, ys, ds, len: ds.at(-1) || 1e-9, x0, x1, y0, y1, kmTotal: l.km });
+      const hill = Array.isArray(l.alt) && l.alt.length === xs.length ? { lo: Math.min(...l.alt), hi: Math.max(...l.alt) } : null;
+      if (hill) { let up = 0, ref = l.alt[0]; hill.upTo = l.alt.map(x => { if (x - ref >= 3) { up += x - ref; ref = x; } else if (x < ref) ref = x; return up; }); const f = up ? l.up / up : 0; hill.upTo = hill.upTo.map(x => x * f); }
+      legs.push({ ...l, xs, ys, ds, len: ds.at(-1) || 1e-9, x0, x1, y0, y1, kmTotal: l.km, hill: hill && hill.hi - hill.lo >= 15 ? hill : null });
     });
     // photos taken on the way: find the closest point of the leg
     legs.forEach(l => { l.shots = (l.shots || []).map(s => { let x = mx(s.lng), y = my(s.lat), b = 1e9, d = 0; x += Math.round((l.xs[l.xs.length >> 1] - x)); for (let j = 1; j < l.xs.length; j++) { const ax = l.xs[j - 1], ay = l.ys[j - 1], ux = l.xs[j] - ax, uy = l.ys[j] - ay, L = ux * ux + uy * uy, k = L ? cl(((x - ax) * ux + (y - ay) * uy) / L) : 0, q = Math.hypot(ax + k * ux - x, ay + k * uy - y); if (q < b) { b = q; d = l.ds[j - 1] + k * Math.sqrt(L); } } return { ...s, x, y, d }; }).sort((a, b) => a.d - b.d); });
     trip.stops.forEach((s, i) => { const l = legs[Math.max(0, i - 1)], e = i ? l.xs.length - 1 : 0; stops.push({ ...s, x: legs.length ? l.xs[e] : mx(s.lng), y: legs.length ? l.ys[e] : my(s.lat) }); });
     const fit = (x0, x1, y0, y1, a, b) => Math.max((x1 - x0) * a, (y1 - y0) * b * FW / FH);
-    const near = detail(), minW = y => (near ? 2.4 : 190) / 40075 * Math.cosh(Math.PI * (1 - 2 * y)); // about 190 km across; with Apple Maps detail, close enough to see the streets of a town
-    stops.forEach((s, i) => { const n = [legs[i - 1], legs[i]].filter(Boolean).map(l => fit(l.x0, l.x1, l.y0, l.y1, 1, 1)); s.W = cl(.55 * Math.min(...n), minW(s.y), .035); });
+    // about 190 km across; with Apple Maps detail, close enough to see the streets of a town, and closer still (1 km) on foot
+    // or on a bicycle, so a hike or a ride shows the bends of its trail
+    const near = detail(), slow = l => l && (l.mode === 'walk' || l.mode === 'cycle'), minW = (y, foot) => (near ? foot ? 1 : 2.4 : 190) / 40075 * Math.cosh(Math.PI * (1 - 2 * y));
+    stops.forEach((s, i) => { const n = [legs[i - 1], legs[i]].filter(Boolean).map(l => fit(l.x0, l.x1, l.y0, l.y1, 1, 1)); s.W = cl(.55 * Math.min(...n), minW(s.y, [legs[i - 1], legs[i]].filter(Boolean).every(slow)), .035); });
     legs.forEach((l, i) => { l.W = cl(fit(l.x0, l.x1, l.y0, l.y1, 1.25, 1.5), Math.max(stops[i].W, stops[i + 1].W), .8); l.lift = l.mode === 'plane' ? .16 * l.len : 0; });
     const X0 = Math.min(...legs.map(l => l.x0)), X1 = Math.max(...legs.map(l => l.x1)), Y0 = Math.min(...legs.map(l => l.y0)), Y1 = Math.max(...legs.map(l => l.y1));
-    const oW = cl(fit(X0, X1, Y0, Y1, 1.45, 1.75), minW((Y0 + Y1) / 2) * 1.3, 1.05), all = { x: (X0 + X1) / 2, y: (Y0 + Y1) / 2, W: oW, p: .1 };
+    const oW = cl(fit(X0, X1, Y0, Y1, 1.45, 1.75), minW((Y0 + Y1) / 2, legs.every(slow)) * 1.3, 1.05), all = { x: (X0 + X1) / 2, y: (Y0 + Y1) / 2, W: oW, p: .1 };
     // timing
     const pace = trip.speed || { quick: .72, normal: 1, slow: 1.35 }[trip.pace] || 1, dur = legs.map(l => cl(2.7 + 1.05 * Math.log2(1 + l.km / 120), 3, 8.5) * pace), dw = 1.15 * pace;
     const SH = 1.9 * pace, PH = 1.55 * pace, extra = s => s.pics?.length ? .75 + PH * s.pics.length : 0;
@@ -211,6 +216,7 @@ gl_FragColor=vec4(o,k);}` });
   /* ---------- 2D layer ---------- */
   const F = (w, s, cond = 1) => `${ST.light ? Math.max(300, w - 200) : w} ${s}px ${cond ? ST.head : ST.body}, "Barlow Condensed", "Arial Narrow", system-ui, sans-serif`;
   const fitText = (g, s, w, size, max, min = 30) => { do g.font = F(w, size); while (g.measureText(s).width > max && (size -= 2) > min); return size; };
+  const height = (tl, m) => tl.unit === 'mi' ? `${Math.round(m * 3.28084).toLocaleString('en-US')} ft` : `${Math.round(m).toLocaleString('en-US')} m`;
   const dist = (tl, km) => { const v = tl.unit === 'mi' ? km * .621371 : km; return (v < 10 ? v.toFixed(1) : Math.round(v).toLocaleString('en-US')) + ' ' + tl.unit; };
   function track(g, c, l, a, b, lift = true) { // a..b along the leg
     const n = 220, pts = []; const i0 = at(l, a).i, i1 = at(l, b).i, add = d => { const v = at(l, d), q = project(c, v.x, v.y, lift ? alt(l, d) / c.W : 0); if (q) pts.push(q); };
@@ -297,7 +303,18 @@ gl_FragColor=vec4(o,k);}` });
   function hud(g, tl, l, p, u, d) {
     const k = ss(.02, .12, u) * (1 - ss(.9, .99, u)); if (!k) return; const a = tl.stops[p.i].name, b = tl.stops[p.i + 1].name;
     g.save(); g.globalAlpha = k; g.translate(FW / 2, (1 - k) * 30); g.scale(Z, Z); const Y = v => (yb(v) - FH / 2) / Z + FH / 2 / Z; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; const s = `${a} → ${b}`; fitText(g, s, 600, 54, 900, 34); shadowText(g, s, 0, Y(1462));
-    g.font = F(700, 132); shadowText(g, dist(tl, l.km * d / l.len), 0, Y(1586)); g.font = F(500, 46); shadowText(g, VERB[l.mode], 0, Y(1646)); g.restore();
+    const h = l.hill, j = h ? at(l, d).i : 0; g.font = F(700, 132); shadowText(g, dist(tl, l.km * d / l.len), 0, Y(1586)); g.font = F(500, 46); shadowText(g, VERB[l.mode] + (h ? `   ·   ↑ ${height(tl, h.upTo[j])}` : ''), 0, Y(1646));
+    if (h) profile(g, tl, l, d, Y(1300), Y(1400)); g.restore();
+  }
+  // The journey's heights as a small hill-shaped chart over the sign, the part done so far brighter, with a dot and the
+  // height where the vehicle is now. Only for journeys recorded with altitudes that go up or down 15 m or more.
+  function profile(g, tl, l, d, top, bottom) {
+    const h = l.hill, W = 640, X = j => -W / 2 + W * l.ds[j] / l.len, H = a => bottom - (bottom - top) * (a - h.lo) / (h.hi - h.lo), n = l.alt.length, here = -W / 2 + W * d / l.len;
+    const v = at(l, d), a = mix(l.alt[v.i], l.alt[Math.min(v.i + 1, n - 1)], (d - l.ds[v.i]) / ((l.ds[Math.min(v.i + 1, n - 1)] - l.ds[v.i]) || 1)), shape = () => { g.beginPath(); g.moveTo(X(0), bottom); for (let j = 0; j < n; j++) g.lineTo(X(j), H(l.alt[j])); g.lineTo(X(n - 1), bottom); g.closePath(); };
+    g.save(); shape(); g.fillStyle = 'rgba(0,18,28,.5)'; g.fill(); g.save(); g.beginPath(); g.rect(-W / 2, top - 10, here + W / 2, bottom - top + 10); g.clip(); shape(); g.fillStyle = 'rgba(255,255,255,.55)'; g.fill(); g.restore();
+    g.beginPath(); for (let j = 0; j < n; j++) g.lineTo(X(j), H(l.alt[j])); g.lineJoin = 'round'; g.strokeStyle = '#fff'; g.lineWidth = 4; g.stroke();
+    g.beginPath(); g.arc(here, H(a), 11, 0, 2 * Math.PI); g.fillStyle = tl.color || '#fff'; g.fill(); g.lineWidth = 4; g.strokeStyle = '#fff'; g.stroke();
+    g.font = F(600, 40); g.textAlign = cl(here, -W / 2 + 90, W / 2 - 90) === here ? 'center' : here < 0 ? 'left' : 'right'; shadowText(g, height(tl, a), g.textAlign === 'center' ? here : here < 0 ? here - 10 : here + 10, H(a) - 24); g.restore();
   }
   const lines = (g, s, max, n) => { const w = s.split(/\s+/), o = ['']; for (const x of w) { const c = (o.at(-1) + ' ' + x).trim(); if (g.measureText(c).width > max && o.at(-1) && o.length < n) o.push(x); else o[o.length - 1] = c; } return o; };
   function titleCard(g, tl, k) {
@@ -311,7 +328,7 @@ gl_FragColor=vec4(o,k);}` });
     if (tl.stats?.flags) { g.font = `64px "Apple Color Emoji", system-ui`; g.fillText(tl.stats.flags, 0, Y(1170)); }
     fitText(g, upper(tl.title), 600, 74, 920, 40); g.fillText(upper(tl.title), 0, Y(1262));
     const n = tl.km * ss(.38, .66, u); fitText(g, dist(tl, tl.km), 700, 220, 960); g.fillText(dist(tl, n), 0, Y(1460));
-    const pl = (n, a, b = a + 's') => `${n} ${n === 1 ? a : b}`, places = new Set(tl.stops.map(s => s.name)).size, bits = [pl(places, 'place'), pl(tl.legs.length, 'journey')]; if (tl.countries > 1) bits.splice(1, 0, pl(tl.countries, 'country', 'countries')); g.font = F(500, 58); g.fillText(bits.join('   ·   '), 0, Y(1552));
+    const pl = (n, a, b = a + 's') => `${n} ${n === 1 ? a : b}`, places = tl.stops.filter((s, i) => !tl.stops.slice(0, i).some(o => o.name === s.name && Math.hypot(o.lng - s.lng, o.lat - s.lat) < .003)).length, bits = [pl(places, 'place'), pl(tl.legs.length, 'journey')]; if (tl.countries > 1) bits.splice(1, 0, pl(tl.countries, 'country', 'countries')); g.font = F(500, 58); g.fillText(bits.join('   ·   '), 0, Y(1552));
     const line = [tl.dates, tl.stats?.line].filter(Boolean).join('   ·   '); if (line) { g.globalAlpha = k * ss(.5, .62, u); fitText(g, line, 500, 42, 960, 26); g.fillText(line, 0, Y(1628)); g.globalAlpha = k; }
     g.font = F(500, 32); g.fillStyle = 'rgba(255,255,255,.75)'; g.fillText(styled() ? 'Map: Apple Maps' : apple ? 'Satellite map: NASA Earth Observatory, Blue Marble; Apple Maps' : 'Satellite map: NASA Earth Observatory, Blue Marble', 0, Y(1720)); g.restore();
   }

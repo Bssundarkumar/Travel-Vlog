@@ -32,7 +32,7 @@ const KEY = 'travel-map-video:trip'; let trip, open = -1, routes = [], tl = null
 const num = (x, m) => Number.isFinite(x) && Math.abs(x) <= m, str = (x, n = 80) => typeof x === 'string' ? x.slice(0, n) : '';
 const clean = t => ({ title: str(t.title, 60), unit: t.unit === 'mi' ? 'mi' : 'km', pace: ['quick', 'slow'].includes(t.pace) ? t.pace : 'normal', color: COLORS.some(c => c[0] === t.color) ? t.color : COLORS[0][0], sample: !!t.sample, face: !!t.face, built: !!t.built, recorded: !!t.recorded, shots: (Array.isArray(t.shots) ? t.shots : []).filter(s => typeof s?.id === 'string').slice(0, 30).map(s => ({ id: s.id, ...(num(s.at, 1e14) ? { at: s.at } : {}), ...(num(s.lat, 84) && num(s.lng, 180) ? { lat: s.lat, lng: s.lng } : {}) })),
   ...(num(t.len, 600) && t.len >= 10 ? { len: Math.round(t.len) } : {}), map: ['hybrid', 'standard'].includes(t.map) ? t.map : 'satellite', style: Engine.STYLES.includes(t.style) ? t.style : 'classic', shape: Engine.SHAPES.includes(t.shape) ? t.shape : 'tall',
-  tracks: Object.fromEntries(Object.entries(t.tracks && typeof t.tracks === 'object' ? t.tracks : {}).filter(([k, v]) => Array.isArray(v?.path) && v.path.length >= 4 && v.path.length <= 4000 && v.path.every(Number.isFinite) && num(v.km, 4e4)).slice(0, 30).map(([k, v]) => [k, { path: v.path, km: v.km, ...(num(v.h, 1e4) ? { h: v.h } : {}) }])),
+  tracks: Object.fromEntries(Object.entries(t.tracks && typeof t.tracks === 'object' ? t.tracks : {}).filter(([k, v]) => Array.isArray(v?.path) && v.path.length >= 4 && v.path.length <= 4000 && v.path.every(Number.isFinite) && num(v.km, 4e4)).slice(0, 30).map(([k, v]) => [k, { path: v.path, km: v.km, ...(num(v.h, 1e4) ? { h: v.h } : {}), ...(Array.isArray(v.alt) && v.alt.length === v.path.length / 2 && v.alt.every(a => num(a, 1e4)) && num(v.up, 1e5) && num(v.top, 1e4) ? { alt: v.alt, up: v.up, top: v.top } : {}) }])),
   captions: Object.fromEntries(Object.entries(t.captions && typeof t.captions === 'object' ? t.captions : {}).filter(([k, v]) => typeof v === 'string' && v.trim()).slice(0, 60).map(([k, v]) => [k, v.slice(0, 40)])),
   times: Object.fromEntries(Object.entries(t.times && typeof t.times === 'object' ? t.times : {}).filter(([k, v]) => num(v, 1e14)).slice(0, 200)),
   credits: Object.fromEntries(Object.entries(t.credits && typeof t.credits === 'object' ? t.credits : {}).filter(([k, v]) => typeof v === 'string').slice(0, 60).map(([k, v]) => [k, v.slice(0, 120)])),
@@ -268,14 +268,14 @@ const tkey = (a, b) => [a.lat, a.lng, b.lat, b.lng].map(x => (+x).toFixed(5)).jo
 // street-by-street route when there is a connection; otherwise, and for longer journeys, the bundled roads are used.
 const STREET = { car: 'drive', bus: 'drive', bike: 'drive', scooter: 'drive', cycle: 'walk', walk: 'walk' };
 const street = (a, b, mode) => { const how = STREET[mode], d = KM(a.lng, a.lat, b.lng, b.lat); if (!window.nativeRoute || !how || d > (how === 'walk' ? 40 : 150) || d < .05 || navigator.onLine === false) return Promise.resolve(null); return window.nativeRoute({ a, b, how }).then(r => r?.path?.length >= 4 ? { path: r.path, km: r.km || 0, note: '' } : null, () => null); };
-const routed = (a, b, mode) => { const tr = trip.tracks?.[tkey(a, b)]; if (tr) return Promise.resolve({ path: tr.path, km: tr.km, hours: tr.h }); const k = [a.lat, a.lng, b.lat, b.lng, mode].join(); if (!cache.has(k)) cache.set(k, street(a, b, mode).then(r => r || ask({ a, b, mode })).catch(e => { cache.delete(k); throw e; })); return cache.get(k); };
+const routed = (a, b, mode) => { const tr = trip.tracks?.[tkey(a, b)]; if (tr) return Promise.resolve({ path: tr.path, km: tr.km, hours: tr.h, ...(tr.alt ? { alt: tr.alt, up: tr.up, top: tr.top } : {}) }); const k = [a.lat, a.lng, b.lat, b.lng, mode].join(); if (!cache.has(k)) cache.set(k, street(a, b, mode).then(r => r || ask({ a, b, mode })).catch(e => { cache.delete(k); throw e; })); return cache.get(k); };
 const drop = () => { tl = null; $('export').disabled = true; $('sum').textContent = 'Add your places'; tray(); ping(); };
 async function changed(first) {
   store(); const v = ++version, st = trip.stops; $('export').disabled = true; if (st.some(s => !placed(s))) { routes = []; drop(); $('sum').textContent = st.filter(placed).length < 2 ? 'Add at least two places' : 'One place still needs a match'; return hints(); }
   const modes = []; trip.modes.forEach((m, i) => modes[i] = isVia(i) ? modes[i - 1] : m);
   let r; try { r = await Promise.all(modes.map((m, i) => routed(st[i], st[i + 1], m))); } catch { if (v !== version) return; routes = []; drop(); $('sum').textContent = 'Route not loaded'; hints(); say('The route data didn\'t load. Check your connection.', () => changed()); return; }
   if (v !== version) return; if (retry) say(''); routes = r; hints();
-  const legs = [], stops = [st[0]]; r.forEach((x, i) => { if (isVia(i)) { const l = legs.at(-1), o = Math.round((l.path.at(-2) - x.path[0]) / 360) * 360; l.path = l.path.concat(x.path.map((c, j) => j % 2 ? c : c + o)); l.km += x.km; } else legs.push({ mode: modes[i], path: x.path, km: x.km, ...(x.hours ? { hours: x.hours } : {}) }); if (!isVia(i + 1)) stops.push(st[i + 1]); });
+  const legs = [], stops = [st[0]]; r.forEach((x, i) => { if (isVia(i)) { const l = legs.at(-1), o = Math.round((l.path.at(-2) - x.path[0]) / 360) * 360; l.path = l.path.concat(x.path.map((c, j) => j % 2 ? c : c + o)); l.km += x.km; if (l.alt && x.alt) { l.alt = l.alt.concat(x.alt); l.up += x.up; l.top = Math.max(l.top, x.top); } else delete l.alt; } else legs.push({ mode: modes[i], path: x.path, km: x.km, ...(x.hours ? { hours: x.hours } : {}), ...(x.alt ? { alt: x.alt, up: x.up, top: x.top } : {}) }); if (!isVia(i + 1)) stops.push(st[i + 1]); });
   const seen = stops.map(s => (s.photos || []).length), auto = stops.map(() => []); legs.forEach(l => l.shots = []);
   const put = placeShots(trip.shots, stops, legs); spots = trip.shots.map((s, i) => { const o = put[i], pic = pics.get(s.id); if (!pic) return o; if (o.leg !== undefined) legs[o.leg].shots.push({ id: s.id, lat: s.lat, lng: s.lng, pic }); else if (o.stop !== undefined) { if (seen[o.stop] >= MAX) return { ...o, full: true }; seen[o.stop]++; auto[o.stop].push(pic); } return o; });
   for (const [k, p] of pics) p.caption = trip.captions?.[k] || '';
@@ -307,33 +307,80 @@ $('play').onclick = $('big').onclick = () => { if (!playing && now > 0 && !play.
 $('seek').oninput = e => { if (!tl) return; pause(); play.used = 1; now = e.target.value / 1000 * tl.dur; paint(); };
 
 /* ---------- recording a trip from the phone's location ---------- */
-// The app keeps the points (also in the background). Stop turns them into places and journeys: a place is wherever you
-// stayed 40 minutes or more, plus where you started and finished; each journey follows the recorded line.
-const REC = window.nativeRec, STAY = 40 * 60;
+// The app keeps the points (also in the background). Stop turns them into places and journeys: where you started and
+// finished, plus wherever you stayed a while; each journey follows the recorded line. The sizes follow the recording, so
+// a hike, a bike loop or a day in town works like a road trip: a loop or an out-and-back gets its farthest point as a place.
+const REC = window.nativeRec;
 let recTimer;
 async function recShow() { if (!REC) return; let st; try { st = await REC.status(); } catch { return; } const on = !!st?.on;
   $('rec').hidden = false; $('recgo').textContent = on ? 'Stop and make my trip' : 'Record my trip'; $('recgo').classList.toggle('solid', on); $('recgo').classList.toggle('line', !on); $('recdrop').hidden = !on;
-  $('recnote').textContent = on ? `Recording since ${new Date(st.since * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })} · ${st.km} km so far. You can lock the phone or use other apps.` : 'Turn this on when you set off. The app follows your route, also in the background, and finds the places where you stayed.';
+  $('recnote').textContent = on ? `Recording since ${new Date(st.since * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })} · ${st.km} km so far. You can lock the phone or use other apps.` : 'Turn this on when you set off, for a road trip, a hike, a bike ride or a day in town. The app follows your route, also in the background, and finds the places where you stayed.';
   clearTimeout(recTimer); if (on) recTimer = setTimeout(recShow, 8000); }
-async function fromTrack(flat) {
-  const P = []; for (let i = 0; i + 2 < flat.length; i += 3) P.push({ t: flat[i], lat: flat[i + 1], lng: flat[i + 2] });
-  if (P.length < 2) return null; const d = (a, b) => KM(a.lng, a.lat, b.lng, b.lat);
-  const st = [{ a: 0, b: 0 }]; for (let i = 1; i < P.length; i++) if (P[i].t - P[i - 1].t >= STAY && d(P[i - 1], P[i]) < 3) st.push({ a: i - 1, b: i }); st.push({ a: P.length - 1, b: P.length - 1 });
-  for (let i = 1; i < st.length; i++) if (d(P[st[i - 1].b], P[st[i].a]) < 15) { st[i - 1].b = st[i].b; st.splice(i--, 1); } // too close to count as a journey
+const NO_JOURNEY = 'There isn\'t a journey in this recording yet: it needs a route of at least a few hundred metres.';
+// How you travelled, from the speeds between points (km/h): the fast end (90th percentile, by distance) tells a car
+// from a bicycle, as a ride rarely goes past 32 km/h while a car on any open road does.
+function howFrom(seg, d) {
+  let km = 0, h = 0, jump = false; const v = [];
+  for (let j = 1; j < seg.length; j++) { const k = d(seg[j - 1], seg[j]), dt = (seg[j].t - seg[j - 1].t) / 3600; if (k > 80) jump = true; if (dt <= 0 || dt > 1 / 6) continue; km += k; h += dt; v.push([k / dt, k]); } // gaps over 10 minutes are pauses
+  const all = d(seg[0], seg.at(-1)), hours = Math.max(.02, (seg.at(-1).t - seg[0].t) / 3600);
+  if (jump || all / hours > 220) return 'plane';
+  if (!v.length || km < .05) return 'walk';
+  v.sort((a, b) => a[0] - b[0]); let w = 0, fast = v.at(-1)[0]; for (const [s, k] of v) if ((w += k) >= km * .9) { fast = s; break; }
+  const moving = km / Math.max(h, 1e-6);
+  return fast < 8.5 ? 'walk' : fast < 32 && moving >= 7 && moving < 26 ? 'cycle' : 'car';
+}
+// Heights along a journey, from the GPS: gaps filled in, then averaged over about 120 m, as a phone's height wobbles by
+// several metres. Null when fewer than half the points have one.
+function heights(seg, d) {
+  const n = seg.length, a = seg.map(p => p.alt); if (n < 2 || a.filter(x => x != null).length < n / 2) return null;
+  let last = -1; for (let i = 0; i < n; i++) if (a[i] != null) { for (let j = last + 1; j < i; j++) a[j] = last < 0 ? a[i] : a[last] + (a[i] - a[last]) * (j - last) / (i - last); last = i; }
+  for (let j = last + 1; j < n; j++) a[j] = a[last];
+  const run = [0]; for (let i = 1; i < n; i++) run.push(run[i - 1] + d(seg[i - 1], seg[i]));
+  const out = []; let lo = 0, hi = 0, sum = 0; for (let i = 0; i < n; i++) { while (hi < n && run[hi] - run[i] <= .06) sum += a[hi++]; while (run[i] - run[lo] > .06) sum -= a[lo++]; out.push(sum / (hi - lo)); }
+  return out;
+}
+// metres climbed, counting a rise only once it is 3 m or more, so the wobble left after smoothing isn't added up
+const climbed = h => { let up = 0, ref = h[0]; for (const x of h) { if (x - ref >= 3) { up += x - ref; ref = x; } else if (x < ref) ref = x; } return up; };
+// flat is [seconds, lat, lng, ...] (w = 3) or [seconds, lat, lng, altitude, ...] (w = 4, as the app records; -100000 is unknown)
+async function fromTrack(flat, w = 3) {
+  const P = []; for (let i = 0; i + w - 1 < flat.length; i += w) P.push({ t: flat[i], lat: flat[i + 1], lng: flat[i + 2], alt: w > 3 && flat[i + 3] > -1e4 ? flat[i + 3] : null });
+  const d = (a, b) => KM(a.lng, a.lat, b.lng, b.lat), kmh = (a, b) => d(a, b) / Math.max(1, b.t - a.t) * 3600;
+  // a phone's first fix, or a single bad one, can be hundreds of metres off: drop a point that only an impossibly fast
+  // hop reaches (over 150 km/h within two minutes), so it can't turn a ride into a car journey or open a loop
+  while (P.length > 2 && P[1].t - P[0].t < 120 && d(P[0], P[1]) > .2 && kmh(P[0], P[1]) > 150) P.shift();
+  for (let i = 1; i + 1 < P.length; i++) { const a = P[i - 1], p = P[i], b = P[i + 1]; if (b.t - a.t < 240 && d(a, p) > .2 && kmh(a, p) > 150 && kmh(p, b) > 150 && d(a, b) < .5 * Math.min(d(a, p), d(p, b))) P.splice(i--, 1); }
+  if (P.length < 2) return null; const n = P.length;
+  const run = [0]; for (let i = 1; i < n; i++) run.push(run[i - 1] + d(P[i - 1], P[i])); const along = (i, j) => run[j] - run[i];
+  let span = 0; for (const p of P) span = Math.max(span, d(P[0], p)); if (run[n - 1] < .3 || span < .15) return null;
+  // the scales: a road trip keeps its old ones (a stay of 40 minutes within 3 km, places at least 15 km apart); a hike,
+  // a ride or a day in town stops for 20 minutes within 150 m, and its places only need to be a part of the trip apart
+  const big = span > 40, STAY = (big ? 40 : 20) * 60, R = big ? 3 : .15, GAP = Math.min(15, Math.max(.25, span * .15));
+  const st = [{ a: 0, b: 0 }];
+  for (let i = 0; i < n - 1;) { let j = i; while (j + 1 < n && d(P[i], P[j + 1]) < R) j++;
+    if (j > i && P[j].t - P[i].t >= STAY) { // the place is where you spent the longest still; the journeys end and start near it
+      let c = i; for (let k = i; k < j; k++) if (P[k + 1].t - P[k].t > P[c + 1].t - P[c].t) c = k; let a = i, b = j; while (a < c && d(P[a], P[c]) >= R / 3) a++; while (b > c && d(P[b], P[c]) >= R / 3) b--;
+      st.push({ a, b }); i = j + 1; } else i++; }
+  st.push({ a: n - 1, b: n - 1 });
+  for (let i = 1; i < st.length; i++) { const x = st[i - 1], y = st[i]; if (y.a <= x.b || (d(P[x.b], P[y.a]) < GAP && along(x.b, y.a) < 3 * GAP)) { x.b = Math.max(x.b, y.b); st.splice(i--, 1); } } // too close to count as a journey
+  if (st.length === 2 && d(P[st[0].b], P[st[1].a]) < GAP) { // back where you began: the farthest point becomes a place
+    let f = st[0].b; for (let i = st[0].b; i <= st[1].a; i++) if (d(P[st[0].b], P[i]) > d(P[st[0].b], P[f])) f = i;
+    if (d(P[st[0].b], P[f]) < .1) return null; st.splice(1, 0, { a: f, b: f }); }
   if (st.length < 2) return null;
   const stops = [], modes = [], tracks = {};
   for (const s of st) { const p = P[s.a], t = await ask({ spot: p }).catch(() => null); stops.push({ ...(t || { name: 'My place', area: '', cc: '', country: '' }), lat: +p.lat.toFixed(5), lng: +p.lng.toFixed(5), at: p.t * 1000, via: false, photos: [] }); }
-  for (let i = 1; i < st.length; i++) { const seg = P.slice(st[i - 1].b, st[i].a + 1), n = Math.ceil(seg.length / 1500), path = []; let km = 0;
-    seg.forEach((p, j) => { if (j) km += d(seg[j - 1], p); if (j % n === 0 || j === seg.length - 1) path.push(p.lng, p.lat); });
-    const h = Math.max(.02, (seg.at(-1).t - seg[0].t) / 3600), v = km / h, jump = seg.some((p, j) => j && d(seg[j - 1], p) > 80);
-    modes.push(jump || v > 220 ? 'plane' : v < 6.5 && km < 25 ? 'walk' : 'car'); tracks[tkey(stops[i - 1], stops[i])] = { path, km: Math.round(km * 10) / 10, h: Math.round(h * 100) / 100 }; }
+  for (let i = 1; i < st.length; i++) { const seg = P.slice(st[i - 1].b, st[i].a + 1), k = Math.ceil(seg.length / 1500), path = []; let km = 0;
+    const hs = heights(seg, d), alt = [];
+    seg.forEach((p, j) => { if (j) km += d(seg[j - 1], p); if (j % k === 0 || j === seg.length - 1) { path.push(p.lng, p.lat); if (hs) alt.push(Math.round(hs[j])); } });
+    const h = Math.max(.02, (seg.at(-1).t - seg[0].t) / 3600);
+    modes.push(howFrom(seg, d)); tracks[tkey(stops[i - 1], stops[i])] = { path, km: Math.round(km * 100) / 100, h: Math.round(h * 100) / 100, ...(hs ? { alt, up: Math.round(climbed(hs)), top: Math.round(Math.max(...hs)) } : {}) }; }
   const land = [...new Set(stops.map(s => s.country).filter(Boolean))], when = new Date(P[0].t * 1000).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-  return { stops, modes, tracks, title: (land.length && land.length < 3 ? land.join(' and ') + ', ' : '') + when };
+  const what = big ? '' : { walk: 'Walk', cycle: 'Ride' }[modes.every(m => m === modes[0]) && modes[0]] || '', home = !big && stops[0].name !== 'My place' ? stops[0].name : '';
+  return { stops, modes, tracks, title: what && home ? `${what} from ${home}, ${when}` : (land.length && land.length < 3 ? land.join(' and ') + ', ' : '') + when };
 }
 if (REC) {
   $('recgo').onclick = async () => { const st = await REC.status().catch(() => null);
     if (!st?.on) { const ok = await REC.start().catch(() => null); if (!ok) say('Location is off for Travel Vlog. Turn it on in Settings, Travel Vlog, Location, then try again.'); return recShow(); }
-    await REC.stop(); recShow(); const t = await fromTrack(await REC.points().catch(() => [])); if (!t) return say('There isn\'t a journey in this recording yet: it needs at least two places more than 15 km apart.');
+    await REC.stop(); recShow(); const t = await fromTrack(await REC.points().catch(() => []), 4); if (!t) return say(NO_JOURNEY);
     const old = structuredClone(trip); trip = { ...trip, sample: false, built: false, recorded: true, title: t.title.slice(0, 60), stops: t.stops, modes: t.modes, tracks: { ...t.tracks }, shots: [] }; open = -1; now = .5; say(''); fields(); list(); await changed(); toast(`Trip made from your route: ${t.stops.length} places`, old); };
   $('recdrop').onclick = async () => { await REC.clear().catch(() => {}); recShow(); note('Recording discarded'); };
   document.addEventListener('visibilitychange', () => document.hidden || recShow()); recShow();
@@ -467,7 +514,7 @@ window.TV = {
   async addStopPhotos(i) { const s = trip.stops[i]; if (!s || !placed(s)) throw Error('Choose this place first.'); photoFor = i; await watch($('f' + i), () => pickInto('files', MAX - (s.photos?.length || 0))); return state(); },
   async addTripPhotos() { await watch($('trip-add'), () => pickInto('tripfiles', Math.max(0, 30 - trip.shots.length))); return state(); },
   async buildFromPhotos() { say(''); const before = trip; await watch($('build'), () => pickInto('buildfiles', 400)); return { built: trip !== before && trip.built, message: said() }; },
-  async fromRecording() { say(''); const t = await fromTrack(await window.nativeRec.points().catch(() => [])); if (!t) return { built: false, message: 'There isn\'t a journey in this recording yet: it needs at least two places more than 15 km apart.' };
+  async fromRecording() { say(''); const t = await fromTrack(await window.nativeRec.points().catch(() => []), 4); if (!t) return { built: false, message: NO_JOURNEY };
     trip = { ...trip, sample: false, built: false, recorded: true, title: t.title.slice(0, 60), stops: t.stops, modes: t.modes, tracks: { ...t.tracks }, shots: [] }; open = -1; now = .5; fields(); list(); await changed(); return { built: true, message: '' }; },
   playPreview() { if (!tl || locked) return false; if (!playing && now > 0 && !play.used) now = 0; play.used = 1; play(); return true; },
   pausePreview() { pause(); return true; },
@@ -484,7 +531,7 @@ window.TV = {
     for (const id of await idb('readonly', o => o.getAllKeys(), 'thumbs') || []) if (!k.has(id)) idb('readwrite', o => o.delete(id), 'thumbs'); return n; },
   legacy() { try { const t = JSON.parse(legacyText); return valid(t) && !t.sample ? clean(t) : null; } catch { return null; } }
 };
-window.TVTest = { options, placeShots, plan }; // for tests/web_placement_test.py
+window.TVTest = { options, placeShots, plan, fromTrack }; // for tests/web_placement_test.py
 if (hot?.ready) hot.ready(boot); else boot(hot?.data);
 emit('ready', { version: window.TV.version });
 }

@@ -2,7 +2,8 @@ import CoreLocation
 import Foundation
 
 /// Records where the phone goes during a trip, also while the app is in the background, so the video can follow the
-/// real route. Points go straight to a file ("seconds,lat,lng" per line), so nothing is lost if iOS ends the app;
+/// real route. Points go straight to a file ("seconds,lat,lng,altitude" per line; the altitude, in metres above sea level,
+/// is left out when the GPS can't tell it within 30 m), so nothing is lost if iOS ends the app;
 /// recording picks up again the next time the app opens. Times are local wall-clock seconds, like photo times.
 @MainActor
 final class Recorder: NSObject, CLLocationManagerDelegate {
@@ -15,6 +16,9 @@ final class Recorder: NSObject, CLLocationManagerDelegate {
     private var count = 0
     private var km = 0.0
     private var started: Double?
+    /// On foot or on a bicycle the GPS is finer, so the line follows a trail's bends; in a car or a train it goes back to
+    /// the coarser setting, which uses less battery.
+    private var fine = false
     private var waiting: CheckedContinuation<Void, Never>?
 
     var isOn: Bool { UserDefaults.standard.bool(forKey: "recording") }
@@ -22,9 +26,8 @@ final class Recorder: NSObject, CLLocationManagerDelegate {
     override init() {
         super.init()
         manager.delegate = self
-        manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
-        manager.distanceFilter = 60           // a point every 60 m on the move; none while standing still
         manager.activityType = .otherNavigation
+        setFine(false)
         manager.pausesLocationUpdatesAutomatically = false
         manager.showsBackgroundLocationIndicator = true
         reload()
@@ -40,7 +43,7 @@ final class Recorder: NSObject, CLLocationManagerDelegate {
         if !isOn {
             try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? Data().write(to: file)
-            last = nil; count = 0; km = 0; started = Self.now()
+            last = nil; count = 0; km = 0; started = Self.now(); setFine(false)
             UserDefaults.standard.set(started, forKey: "recordingStarted")
         }
         UserDefaults.standard.set(true, forKey: "recording")
@@ -61,13 +64,25 @@ final class Recorder: NSObject, CLLocationManagerDelegate {
          "allowed": manager.authorizationStatus != .denied && manager.authorizationStatus != .restricted]
     }
 
-    /// Every point so far, flat: [seconds, lat, lng, seconds, lat, lng, ...].
+    /// Marks a point without a known altitude in `points()`.
+    static let noAltitude = -100_000.0
+
+    /// Every point so far, flat: [seconds, lat, lng, altitude, seconds, lat, lng, altitude, ...], with `noAltitude` where
+    /// it isn't known (also for recordings made before altitudes were kept).
     func points() -> [Double] {
         guard let text = try? String(contentsOf: file, encoding: .utf8) else { return [] }
         return text.split(separator: "\n").flatMap { line -> [Double] in
-            let v = line.split(separator: ",").compactMap { Double($0) }
-            return v.count == 3 ? v : []
+            let v = line.split(separator: ",", omittingEmptySubsequences: false).map { Double($0) }
+            guard v.count >= 3, let t = v[0], let lat = v[1], let lng = v[2] else { return [] }
+            return [t, lat, lng, (v.count > 3 ? v[3] : nil) ?? Self.noAltitude]
         }
+    }
+
+    /// Fine: about 10 m accuracy and a point every 15 m. Coarse: about 100 m and a point every 60 m. None while standing still.
+    private func setFine(_ on: Bool) {
+        fine = on
+        manager.desiredAccuracy = on ? kCLLocationAccuracyNearestTenMeters : kCLLocationAccuracyHundredMeters
+        manager.distanceFilter = on ? 15 : 60
     }
 
     private func begin() {
@@ -76,10 +91,10 @@ final class Recorder: NSObject, CLLocationManagerDelegate {
     }
 
     private func reload() {
-        let p = points(); count = p.count / 3; km = 0
+        let p = points(); count = p.count / 4; km = 0
         started = UserDefaults.standard.object(forKey: "recordingStarted") as? Double
         var prev: CLLocation?
-        for i in stride(from: 0, to: p.count, by: 3) {
+        for i in stride(from: 0, to: p.count, by: 4) {
             let here = CLLocation(latitude: p[i + 1], longitude: p[i + 2])
             if let prev { km += here.distance(from: prev) / 1000 }
             prev = here
@@ -94,10 +109,16 @@ final class Recorder: NSObject, CLLocationManagerDelegate {
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         Task { @MainActor in
             for loc in locations where loc.horizontalAccuracy >= 0 && loc.horizontalAccuracy < 200 {
-                if let last, loc.distance(from: last) < 40 { continue }
+                // walking or cycling (up to about 30 km/h) turns the finer GPS on; driving (over about 45 km/h) turns it off
+                if loc.speed >= 0 {
+                    if !fine && loc.speed > 0.5 && loc.speed < 8.5 { setFine(true) } else if fine && loc.speed > 12.5 { setFine(false) }
+                }
+                // on foot a point must be further from the last one than the GPS can be wrong, so standing still adds no zigzags
+                if let last, loc.distance(from: last) < (fine ? max(15, loc.horizontalAccuracy) : 40) { continue }
                 if let last { km += loc.distance(from: last) / 1000 }
                 last = loc; count += 1
-                let line = String(format: "%.0f,%.6f,%.6f\n", Self.now(loc.timestamp), loc.coordinate.latitude, loc.coordinate.longitude)
+                let alt = loc.verticalAccuracy > 0 && loc.verticalAccuracy < 30 ? String(format: "%.1f", loc.altitude) : ""
+                let line = String(format: "%.0f,%.6f,%.6f,", Self.now(loc.timestamp), loc.coordinate.latitude, loc.coordinate.longitude) + alt + "\n"
                 if let h = try? FileHandle(forWritingTo: file) { h.seekToEndOfFile(); h.write(Data(line.utf8)); try? h.close() }
             }
         }
