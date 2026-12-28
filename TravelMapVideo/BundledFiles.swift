@@ -1,10 +1,8 @@
 import Foundation
-import UIKit
 import WebKit
 
 /// Answers travelmap://localhost/... with files from the bundled "web" folder, and travelmap://localhost/tile/z/x/y.jpg
 /// with an Apple Maps satellite tile (MapDetail), so tiles reach the page as plain files rather than base64 text.
-/// travelmap://localhost/flag/FR.png is a country's flag drawn by UIKit: the page's canvas can draw flag emoji as "?" boxes.
 /// The "localhost" host matters: WebKit treats it as a secure origin, which the video encoder requires.
 final class BundledFiles: NSObject, WKURLSchemeHandler {
     private let root = Bundle.main.resourceURL!.appendingPathComponent("web", isDirectory: true).standardizedFileURL
@@ -28,9 +26,6 @@ final class BundledFiles: NSObject, WKURLSchemeHandler {
             }
             return
         }
-        if parts.count == 2, parts[0] == "flag" {
-            return respond(task, url: url, data: Self.flag(parts[1].replacingOccurrences(of: ".png", with: "")), type: "image/png")
-        }
         let file = root.appendingPathComponent(url.path).standardizedFileURL
         let allowed = file.path.hasPrefix(root.path + "/")
         let data = allowed ? try? Data(contentsOf: file, options: .mappedIfSafe) : nil
@@ -44,20 +39,6 @@ final class BundledFiles: NSObject, WKURLSchemeHandler {
         task.didReceive(response)
         task.didReceive(data ?? Data())
         task.didFinish()
-    }
-
-    /// A two-letter country code's flag emoji as a PNG, about 96 points tall.
-    private static func flag(_ code: String) -> Data? {
-        let cc = code.uppercased().unicodeScalars
-        guard cc.count == 2, cc.allSatisfy({ $0.value >= 65 && $0.value <= 90 }) else { return nil }
-        var text = String.UnicodeScalarView()
-        for c in cc { if let s = Unicode.Scalar(0x1F1E6 + c.value - 65) { text.append(s) } }
-        let s = NSAttributedString(string: String(text), attributes: [.font: UIFont.systemFont(ofSize: 96)])
-        let size = s.size()
-        guard size.width > 0, size.height > 0 else { return nil }
-        let format = UIGraphicsImageRendererFormat(); format.scale = 1; format.opaque = false
-        return UIGraphicsImageRenderer(size: CGSize(width: ceil(size.width), height: ceil(size.height)), format: format)
-            .pngData { _ in s.draw(at: .zero) }
     }
 
     func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {
