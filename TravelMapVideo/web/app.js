@@ -136,16 +136,22 @@ function placeShots(shots, stops, legs) {
 }
 /* ---------- a whole trip from a pile of photos ---------- */
 const reads = async (files, tick) => { const out = []; let n = 0; for (let i = 0; i < files.length; i += 6) { out.push(...await Promise.all(files.slice(i, i + 6).map(async f => ({ f, ...await gps(f).catch(() => null) })))); tick(n = Math.min(files.length, i + 6)); } return out; };
+// How far apart two places must be scales with the whole trip: towns 25 km apart on a road trip, sights a few hundred
+// metres apart on a day in one city (R is about an eighth of the area the photos cover).
 async function plan(ph) { // ph: photos with place and time, oldest first
-  let C = []; const add = p => { const c = C.at(-1); if (c && KM(c.lng, c.lat, p.lng, p.lat) < 25) { c.p.push(p); const n = c.p.length; c.lat += (p.lat - c.lat) / n; c.lng += (p.lng - c.lng) / n; } else C.push({ lat: p.lat, lng: p.lng, p: [p] }); }; ph.forEach(add);
+  const lats = ph.map(p => p.lat), lngs = ph.map(p => p.lng), ext = KM(Math.min(...lngs), Math.min(...lats), Math.max(...lngs), Math.max(...lats));
+  const R = Math.max(.35, Math.min(25, ext / 8)), local = R < 25, k = R / 25;
+  let C = []; const add = p => { const c = C.at(-1); if (c && KM(c.lng, c.lat, p.lng, p.lat) < R) { c.p.push(p); const n = c.p.length; c.lat += (p.lat - c.lat) / n; c.lng += (p.lng - c.lng) / n; } else C.push({ lat: p.lat, lng: p.lng, p: [p] }); }; ph.forEach(add);
   const D = (a, b) => KM(a.lng, a.lat, b.lng, b.lat);
-  for (let i = 1; i < C.length - 1; i++) if (D(C[i - 1], C[i + 1]) < 25 && D(C[i], C[i - 1]) < 80) { C[i - 1].p.push(...C[i + 1].p); C.splice(i, 2); i = Math.max(0, i - 2); } // out and back the same way: a day trip
-  for (let i = C.length - 2; i > 0; i--) if (C[i].p.length < 3 && D(C[i - 1], C[i]) + D(C[i], C[i + 1]) < 1.12 * D(C[i - 1], C[i + 1]) && C[i].p.at(-1).at - C[i].p[0].at < 36e5 * 3) C.splice(i, 1); // a pause on the way
+  for (let i = 1; i < C.length - 1; i++) if (D(C[i - 1], C[i + 1]) < R && D(C[i], C[i - 1]) < 80 * k) { C[i - 1].p.push(...C[i + 1].p); C.splice(i, 2); i = Math.max(0, i - 2); } // out and back the same way: a day trip
+  for (let i = C.length - 2; i > 0; i--) if (C[i].p.length < 3 && D(C[i - 1], C[i]) + D(C[i], C[i + 1]) < 1.12 * D(C[i - 1], C[i + 1]) && C[i].p.at(-1).at - C[i].p[0].at < (local ? 9e5 : 36e5 * 3)) C.splice(i, 1); // a pause on the way (in a city, under 15 minutes)
   while (C.length > 12) { let k = 1; for (let i = 1; i < C.length - 1; i++) if (C[i].p.length < C[k].p.length) k = i; C.splice(k, 1); }
-  const S = []; for (const c of C) { const t = await ask({ spot: { lat: c.lat, lng: c.lng } }) || { name: 'My place', area: '', cc: '', country: '', lat: c.lat, lng: c.lng }, last = S.at(-1); if (last && last.s.name === t.name && last.s.cc === t.cc) last.c.p.push(...c.p); else S.push({ s: t, c }); }
+  // In one city the bundled towns would name every place the same, so Apple Maps names the sight or street, and the pin stays where the photos were taken.
+  const name = async c => { const at = { lat: c.lat, lng: c.lng }; if (local && window.nativeSpot) { const t = await window.nativeSpot(at).catch(() => null); if (t?.name) return { ...t, ...at }; } const t = await ask({ spot: at }).catch(() => null); return t ? (local ? { ...t, ...at } : t) : { name: 'My place', area: '', cc: '', country: '', ...at }; };
+  const S = []; for (const c of C) { const t = await name(c), last = S.at(-1); if (last && last.s.name === t.name && last.s.cc === t.cc && (!local || D(last.c, c) < 2 * R)) last.c.p.push(...c.p); else S.push({ s: t, c }); }
   if (S.length < 2) return null;
   // vehicles are guesses; a huge road detour means water in between
-  const modes = []; for (let i = 1; i < S.length; i++) { const a = S[i - 1], b = S[i], d = D(a.s, b.s), h = Math.max(.2, (b.c.p[0].at - a.c.p.at(-1).at) / 36e5); let m = d > 700 || d > 120 && d / h > 140 ? 'plane' : 'car'; if (m === 'car') { const r = await routed(a.s, b.s, 'car'); if (r.note || r.km > d * 1.9 + 20) m = d > 300 ? 'plane' : (await routed(a.s, b.s, 'ship')).note ? 'car' : 'ship'; } modes.push(m); }
+  const modes = []; for (let i = 1; i < S.length; i++) { const a = S[i - 1], b = S[i], d = D(a.s, b.s), h = Math.max(.2, (b.c.p[0].at - a.c.p.at(-1).at) / 36e5); let m = d > 700 || d > 120 && d / h > 140 ? 'plane' : d < 4 && d / h < 7 ? 'walk' : 'car'; if (m === 'car') { const r = await routed(a.s, b.s, 'car'); if (r.note || r.km > d * 1.9 + 20) m = d > 300 ? 'plane' : (await routed(a.s, b.s, 'ship')).note ? 'car' : 'ship'; } modes.push(m); }
   const d0 = new Date(ph[0].at), land = [...new Set(S.map(x => x.s.country).filter(Boolean))], when = d0.toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
   return { stops: S.map(x => ({ ...x.s, at: x.c.p[0].at, via: false, photos: [] })), modes, title: (land.length && land.length < 3 ? land.join(' and ') + ', ' : '') + when };
 }

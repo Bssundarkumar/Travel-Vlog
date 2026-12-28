@@ -19,6 +19,7 @@
     window.nativeTilesWarm = (keys, ahead = false) => call({ op: 'tiles-warm', keys, ahead }).catch(() => {}); // fetches these tiles ahead, newest list wins; [] stops
     window.nativeRoute = ({ a, b, how }) => call({ op: 'route', a: [a.lat, a.lng], b: [b.lat, b.lng], how }); // { path: [lng, lat, ...], km } along the streets, or null
     window.nativeLookAround = p => call({ op: 'lookaround', lat: p.lat, lng: p.lng }); // { data: base64 JPEG, credit } or null where Look Around has no imagery
+    window.nativeSpot = p => call({ op: 'spot', lat: p.lat, lng: p.lng }); // { name, area, cc, country } of the sight or street there, from Apple Maps, or null
     window.nativeLandmark = p => call({ op: 'landmark', name: p.name, lat: p.lat, lng: p.lng }); // { data: base64 JPEG, credit } or null
     const save = f => send('finish', f);
     window.nativeShare = f => send('share', f); // the share sheet; rejects with 'cancelled' when closed

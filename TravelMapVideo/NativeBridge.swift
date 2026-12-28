@@ -29,6 +29,9 @@ final class NativeBridge: NSObject, WKScriptMessageHandlerWithReply {
                 onEvent?(type, body["data"])
             case "places":
                 return (try await Self.places(body["q"] as? String ?? ""), nil)
+            case "spot":
+                guard let lat = body["lat"] as? Double, let lng = body["lng"] as? Double else { return (nil, "bad request") }
+                return (await Self.spot(lat: lat, lng: lng), nil)
             case "landmark":
                 guard let name = body["name"] as? String, let lat = body["lat"] as? Double, let lng = body["lng"] as? Double else {
                     return (nil, "bad request")
@@ -149,6 +152,16 @@ final class NativeBridge: NSObject, WKScriptMessageHandlerWithReply {
             if out.count == 5 { break }
         }
         return out
+    }
+
+    /// What is at this spot, for naming a place inside a city: the sight (Louvre Museum), else the street or the
+    /// neighbourhood, with the town as its area. Needs a connection; nil when Apple Maps doesn't answer.
+    private static func spot(lat: Double, lng: Double) async -> [String: Any]? {
+        guard let mark = try? await CLGeocoder().reverseGeocodeLocation(CLLocation(latitude: lat, longitude: lng)).first else { return nil }
+        let name = mark.areasOfInterest?.first ?? mark.subLocality ?? mark.thoroughfare ?? mark.locality ?? mark.name
+        guard let name, !name.isEmpty else { return nil }
+        let area = [mark.locality, mark.administrativeArea].compactMap { $0 }.first { $0 != name } ?? ""
+        return ["name": name, "area": area, "country": mark.country ?? "", "cc": mark.isoCountryCode ?? ""]
     }
 
     /// The share sheet with the video: Instagram, TikTok, WhatsApp, AirDrop, Messages… whatever is on the phone.
