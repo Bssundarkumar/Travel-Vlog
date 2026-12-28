@@ -65,15 +65,34 @@ function decode(s) {
   while (i < s.length) { x += num(); y += num(); o.push(x / 1000, y / 1000); }
   return o;
 }
+// The road map's lines only meet where they end, and some roads stop just short of the one they join (the A9 at
+// Narbonne ends half a kilometre beside the road to Toulouse, so Barcelona to Nice went round by Clermont-Ferrand).
+// A dead end within 3 km of another road is linked to that road's nearest point, which becomes a junction.
+function join(L) {
+  const key = (x, y) => Math.round(x * 1000) * 1e6 + Math.round(y * 1000), deg = new Map(), G = new Map(), C = .02, cell = (x, y) => Math.floor(x / C) * 1e5 + Math.floor(y / C);
+  for (const { p, k } of L) if (k !== 3) for (const i of [0, p.length - 2]) { const q = key(p[i], p[i + 1]); deg.set(q, (deg.get(q) || 0) + 1); }
+  L.forEach(({ p, k }, l) => { if (k !== 3) for (let i = 0; i < p.length; i += 2) { const c = cell(p[i], p[i + 1]); let g = G.get(c); if (!g) G.set(c, g = []); g.push(l, i); } });
+  const cuts = new Map(), links = [];
+  L.forEach(({ p, k }, l) => { if (k === 3) return;
+    for (const i of [0, p.length - 2]) { const x = p[i], y = p[i + 1]; if (deg.get(key(x, y)) !== 1) continue;
+      let b = 3, bl = -1, bi = 0; const cx = Math.floor(x / C), cy = Math.floor(y / C);
+      for (let u = -1; u <= 1; u++) for (let v = -1; v <= 1; v++) { const g = G.get((cx + u) * 1e5 + cy + v); if (g) for (let j = 0; j < g.length; j += 2) { if (g[j] === l) continue; const q = L[g[j]].p, d = km(x, y, q[g[j + 1]], q[g[j + 1] + 1]); if (d < b) { b = d; bl = g[j]; bi = g[j + 1]; } } }
+      if (bl < 0) continue; const q = L[bl].p; if (bi > 0 && bi < q.length - 2) { let s = cuts.get(bl); if (!s) cuts.set(bl, s = new Set()); s.add(bi); }
+      if (b > .001) links.push({ p: [x, y, q[bi], q[bi + 1]], k }); } });
+  const out = [];
+  L.forEach((l, i) => { const s = cuts.get(i); if (!s) return out.push(l); let a = 0; for (const j of [...s].sort((x, y) => x - y)) { out.push({ p: l.p.slice(a, j + 2), k: l.k }); a = j; } out.push({ p: l.p.slice(a), k: l.k }); });
+  return out.concat(links);
+}
 const net = kind => (nets[kind] ||= once(() => load(kind + 's.json').then(rows => {
   const id = new Map(), N = [], E = [];
   const node = (x, y) => { const k = Math.round(x * 1000) * 1e6 + Math.round(y * 1000); let n = id.get(k); if (n === undefined) { id.set(k, n = N.length); N.push({ x, y, e: [], c: -1 }); } return n; };
-  for (const r of rows) {
-    const p = decode(r), m = p.length; if (m < 4) continue;
-    let len = 0, x0 = 999, x1 = -999, y0 = 999, y1 = -999;
+  let L = rows.map(r => ({ p: decode(r), k: +r[0] })).filter(l => l.p.length >= 4);
+  if (kind === 'road') L = join(L);
+  for (const { p, k } of L) {
+    const m = p.length; let len = 0, x0 = 999, x1 = -999, y0 = 999, y1 = -999;
     for (let i = 0; i < m; i += 2) { if (i) len += km(p[i - 2], p[i - 1], p[i], p[i + 1]); x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); y0 = Math.min(y0, p[i + 1]); y1 = Math.max(y1, p[i + 1]); }
-    const a = node(p[0], p[1]), b = node(p[m - 2], p[m - 1]), f = FACTOR[kind][+r[0]];
-    N[a].e.push(E.length); N[b].e.push(E.length); E.push({ a, b, p, len, f, x0, x1, y0, y1, ferry: r[0] === '3' });
+    const a = node(p[0], p[1]), b = node(p[m - 2], p[m - 1]), f = FACTOR[kind][k];
+    N[a].e.push(E.length); N[b].e.push(E.length); E.push({ a, b, p, len, f, x0, x1, y0, y1, ferry: k === 3 });
   }
   let c = 0; // connected parts
   for (let s = 0; s < N.length; s++) if (N[s].c < 0) { const q = [s]; N[s].c = c; while (q.length) { const n = q.pop(); for (const e of N[n].e) for (const o of [E[e].a, E[e].b]) if (N[o].c < 0) { N[o].c = c; q.push(o); } } c++; }

@@ -66,6 +66,9 @@ CHECKS = {
     "build from photos: a short stop on the way (2 photos in an hour) is passed through":
         """(async () => { const t = await plan([P(38.717, -9.133, [8]), P(38.71, -9.14, [12]), P(40.417, -3.703, [18]), P(40.42, -3.69, [19]), P(41.389, 2.159, [26])]);
             return same(t && t.stops.map(s => s.name), ['Lisbon', 'Barcelona']); })()""",
+    "build from photos: one photo in each town, days apart, keeps every town":
+        """(async () => { const t = await plan([P(38.717, -9.133, [8]), P(40.417, -3.703, [56]), P(41.389, 2.159, [104])]);
+            return same(t && t.stops.map(s => s.name), ['Lisbon', 'Madrid', 'Barcelona']); })()""",
     "build from photos: a day in one city gives its sights":
         """(async () => { const t = await plan([P(48.8611, 2.3358, [9, 30]), P(48.8606, 2.3376, [10, 40]), P(48.8584, 2.2945, [13, 30]), P(48.858, 2.295, [14, 20]), P(48.853, 2.3499, [17])]);
             return same(t && t.stops.length, 3) || same(t.modes[0], 'walk'); })()""",
