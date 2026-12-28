@@ -25,6 +25,8 @@ struct RecordingView: View {
     @State private var kind = "road"
     @State private var clock = Date()
     @State private var lastAt: Double = 0
+    @State private var watch = WatchLink.shared
+    @State private var discardWatch: WatchLink.Journey?
     /// The last choice of Road trip, Hike or Bike ride, offered again next time.
     @AppStorage("recordingKindChoice") private var choice = "road"
 
@@ -108,6 +110,8 @@ struct RecordingView: View {
                     }
                 }
                 .disabled(working)
+
+                watchJourneys
             }
             .padding(.horizontal, Spacing.m)
             .padding(.bottom, Spacing.xl)
@@ -124,6 +128,14 @@ struct RecordingView: View {
         } message: {
             Text("The recorded route is deleted. Trips you already made stay.")
         }
+        .confirmationDialog("Delete this journey from your Apple Watch?", isPresented: Binding(
+            get: { discardWatch != nil }, set: { if !$0 { discardWatch = nil } }), titleVisibility: .visible) {
+            Button("Delete Journey", role: .destructive) {
+                if let discardWatch { watch.delete(discardWatch) }
+                discardWatch = nil
+            }
+            Button("Cancel", role: .cancel) { discardWatch = nil }
+        }
         .task {
             pulse = true
             while !Task.isCancelled {
@@ -131,6 +143,55 @@ struct RecordingView: View {
                 try? await Task.sleep(for: .seconds(5))
             }
         }
+    }
+
+    /// Journeys recorded on the Apple Watch and sent here (WatchLink), each ready to become a trip.
+    @ViewBuilder private var watchJourneys: some View {
+        if !watch.journeys.isEmpty {
+            VStack(alignment: .leading, spacing: Spacing.s) {
+                Label("From Your Apple Watch", systemImage: "applewatch")
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(watch.journeys) { j in
+                    VStack(alignment: .leading, spacing: Spacing.xs) {
+                        Label(Self.kinds.first { $0.id == j.kind }?.name ?? "Journey", systemImage: Self.kinds.first { $0.id == j.kind }?.icon ?? "map")
+                            .font(.subheadline.weight(.semibold))
+                        Text(summary(j)).font(.footnote).foregroundStyle(.secondary)
+                        HStack(spacing: Spacing.s) {
+                            Button { Task { await build(from: j) } } label: {
+                                Label("Make a Trip", systemImage: "map").frame(maxWidth: .infinity, minHeight: Spacing.touch)
+                            }
+                            .secondaryActionStyle()
+                            Button(role: .destructive) { discardWatch = j } label: {
+                                Image(systemName: "trash").frame(minWidth: Spacing.touch, minHeight: Spacing.touch)
+                            }
+                            .accessibilityLabel("Delete journey")
+                        }
+                    }
+                    .padding(Spacing.m)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(AppColors.surface, in: RoundedRectangle(cornerRadius: Spacing.cardRadius, style: .continuous))
+                }
+            }
+            .disabled(working)
+        } else if watch.watchApp && !on {
+            Label("You can also record on your Apple Watch: open Travel Vlog there. The journey comes here when you stop.",
+                  systemImage: "applewatch")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    /// "Sat 28 Dec, 9:10 AM · 12.4 km · 2 h 05 · ↑ 438 m"
+    private func summary(_ j: WatchLink.Journey) -> String {
+        let f = DateFormatter()
+        f.timeZone = TimeZone(identifier: "UTC") // local wall-clock seconds, like Recorder's
+        f.setLocalizedDateFormatFromTemplate("EEE d MMM j:mm")
+        let s = max(0, Int(j.ended - j.started))
+        let time = s < 3600 ? "\(s / 60) min" : String(format: "%d h %02d", s / 3600, s / 60 % 60)
+        let dist = settings.unit == "mi" ? String(format: "%.1f mi", j.km * 0.621371) : String(format: "%.1f km", j.km)
+        var parts = [f.string(from: Date(timeIntervalSince1970: j.started)), dist, time]
+        if j.climb >= 10 { parts.append("↑ " + (settings.unit == "mi" ? "\(Int((j.climb * 3.28084).rounded())) ft" : "\(Int(j.climb.rounded())) m")) }
+        return parts.joined(separator: " · ")
     }
 
     private struct Kind { let id, name, icon, note: String }
@@ -187,7 +248,16 @@ struct RecordingView: View {
         await build()
     }
 
-    private func build() async {
+    /// Makes a trip from a journey recorded on the watch; the iPhone's own recording stays as it is.
+    private func build(from journey: WatchLink.Journey) async {
+        Recorder.shared.borrow(journey.file, kind: journey.kind)
+        let built = await build()
+        Recorder.shared.release()
+        if built { watch.delete(journey) }
+    }
+
+    @discardableResult
+    private func build() async -> Bool {
         working = true
         problem = nil
         let trip = store.create(.blank(unit: settings.unit, shape: settings.shape))
@@ -200,5 +270,6 @@ struct RecordingView: View {
             store.delete(trip.id)
             problem = result.message.isEmpty ? "The trip couldn't be made from this recording." : result.message
         }
+        return result.built
     }
 }
