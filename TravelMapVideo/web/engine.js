@@ -132,13 +132,18 @@ gl_FragColor=vec4(o,k);}` });
   /* ---------- timeline ---------- */
   const VERB = { plane: 'by plane', car: 'by car', bus: 'by bus', train: 'by train', bike: 'by motorbike', cycle: 'by bicycle', scooter: 'by scooter', ship: 'by ship', walk: 'on foot' };
   const SPEED = { plane: 700, car: 70, bus: 55, train: 90, bike: 60, cycle: 16, scooter: 35, ship: 30, walk: 4.5 }; // km/h, for an estimate when no times were recorded
+  // WebKit's canvas draws flag emoji as "?" boxes, so the end card draws flags from pictures (data/flags.json, made
+  // from the flag-icons set) and falls back to the emoji only for a country that has none.
+  const flags = new Map(), flagPack = () => flagPack.p ||= fetch('data/flags.json').then(r => r.json()).catch(e => { flagPack.p = null; throw e; });
+  const flagImage = cc => { if (flags.has(cc)) return; flags.set(cc, undefined); flagPack().then(a => { if (!a[cc]) return flags.set(cc, null); const im = new Image(); im.onload = () => { flags.set(cc, im); api.onload?.(); }; im.onerror = () => flags.set(cc, null); im.src = 'data:image/webp;base64,' + a[cc]; }).catch(() => flags.delete(cc)); };
   const flag = cc => /^[A-Za-z]{2}$/.test(cc || '') ? String.fromCodePoint(...[...cc.toUpperCase()].map(c => 0x1F1E6 + c.charCodeAt(0) - 65)) : '';
   function stats(trip, legs, stops) { // the end card's extra line: time travelling, the longest journey, flags
     let h = 0; legs.forEach(l => h += l.hours ?? (l.km / (SPEED[l.mode] || 60) + (l.mode === 'plane' ? 1.5 : 0)));
     const i = legs.reduce((a, l, j) => l.km > legs[a].km ? j : a, 0), H = h < 1 ? `${Math.max(1, Math.round(h * 60))} min` : h < 48 ? `${Math.round(h)} h` : `${Math.round(h / 24)} days`;
     const firstDay = stops.find(s => s.at)?.at, lastDay = [...stops].reverse().find(s => s.at)?.at, days = firstDay && lastDay ? Math.floor(lastDay / 864e5) - Math.floor(firstDay / 864e5) + 1 : 0;
     const hill = legs.filter(l => l.alt), up = hill.reduce((a, l) => a + l.up, 0), climb = up >= 10 ? [`↑ ${height(trip, up)} climbed`, `highest ${height(trip, Math.max(...hill.map(l => l.top)))}`] : [];
-    return { flags: [...new Set(stops.map(s => flag(s.cc)).filter(Boolean))].join(' '), line: [days > 1 ? `${days} days` : days === 1 ? '1 day' : '', `${legs.some(l => l.hours) ? '' : 'about '}${H} on the way`, ...climb, !climb.length && legs.length > 1 ? `longest: ${stops[i].name} → ${stops[i + 1].name}` : ''].filter(Boolean).join('   ·   ') };
+    const ccs = [...new Set(stops.map(s => flag(s.cc) && s.cc.toUpperCase()).filter(Boolean))]; ccs.forEach(flagImage);
+    return { flags: ccs.map(flag).join(' '), ccs, line: [days > 1 ? `${days} days` : days === 1 ? '1 day' : '', `${legs.some(l => l.hours) ? '' : 'about '}${H} on the way`, ...climb, !climb.length && legs.length > 1 ? `longest: ${stops[i].name} → ${stops[i + 1].name}` : ''].filter(Boolean).join('   ·   ') };
   }
   // "Day 2 · Tue 3 Jun" over a place's sign, when the trip knows when you got there (times are local wall-clock, kept as UTC)
   const range = stops => { const t = stops.map(s => s.at).filter(Boolean); if (!t.length) return ''; const a = new Date(Math.min(...t)), b = new Date(Math.max(...t)), o = { timeZone: 'UTC' }, f = (d, x) => d.toLocaleDateString('en-GB', { ...o, ...x });
@@ -325,7 +330,9 @@ gl_FragColor=vec4(o,k);}` });
   function endCard(g, tl, u) {
     const k = ss(.34, .48, u); if (!k) return; g.save(); g.globalAlpha = k; const top = yb(880), gr = g.createLinearGradient(0, top, 0, FH); gr.addColorStop(0, 'rgba(2,20,34,0)'); gr.addColorStop(.36, 'rgba(2,20,34,.82)'); gr.addColorStop(1, 'rgba(2,20,34,.95)'); g.fillStyle = gr; g.fillRect(0, top, FW, FH - top);
     g.translate(FW / 2, (1 - k) * 40 + FH); g.scale(Z, Z); const Y = v => v - 1920; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillStyle = '#fff';
-    if (tl.stats?.flags) { g.font = `64px "Apple Color Emoji", system-ui`; g.fillText(tl.stats.flags, 0, Y(1170)); }
+    let fl = tl.stats?.ccs?.map(c => flags.get(c)) || [];
+    if (fl.some(Boolean) && fl.every(f => f !== undefined)) { fl = fl.filter(Boolean); const h = 64, gap = 20, w = fl.map(im => im.width * h / im.height), all = w.reduce((a, b) => a + b, 0) + gap * (fl.length - 1); let x = -all / 2; fl.forEach((im, i) => { g.drawImage(im, x, Y(1170) - h * .86, w[i], h); x += w[i] + gap; }); }
+    else if (tl.stats?.flags) { g.font = `64px "Apple Color Emoji", system-ui`; g.fillText(tl.stats.flags, 0, Y(1170)); }
     fitText(g, upper(tl.title), 600, 74, 920, 40); g.fillText(upper(tl.title), 0, Y(1262));
     const n = tl.km * ss(.38, .66, u); fitText(g, dist(tl, tl.km), 700, 220, 960); g.fillText(dist(tl, n), 0, Y(1460));
     const pl = (n, a, b = a + 's') => `${n} ${n === 1 ? a : b}`, places = tl.stops.filter((s, i) => !tl.stops.slice(0, i).some(o => o.name === s.name && Math.hypot(o.lng - s.lng, o.lat - s.lat) < .003)).length, bits = [pl(places, 'place'), pl(tl.legs.length, 'journey')]; if (tl.countries > 1) bits.splice(1, 0, pl(tl.countries, 'country', 'countries')); g.font = F(500, 58); g.fillText(bits.join('   ·   '), 0, Y(1552));
