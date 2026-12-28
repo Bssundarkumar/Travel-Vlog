@@ -39,6 +39,8 @@ SETUP = """
     return out; };
   window.ring = (c, km, k = 24) => Array.from({ length: k }, (_, i) => [c[0] + km / 111.2 * Math.sin(2 * Math.PI * (i + 1) / k), c[1] + km / 111.2 / Math.cos(c[0] * Math.PI / 180) * (1 - Math.cos(2 * Math.PI * (i + 1) / k))]);
   window.shape = t => t && { n: t.stops.length, modes: t.modes };
+  // the same with heights, as the app records them: f(km from the start) in metres plus a GPS wobble of up to 6 m
+  window.withAlt = (flat, f) => { const out = []; for (let i = 0; i < flat.length; i += 3) { const k = Math.hypot((flat[i + 1] - flat[1]) * 111.2, (flat[i + 2] - flat[2]) * 111.2 * Math.cos(flat[1] * Math.PI / 180)); out.push(flat[i], flat[i + 1], flat[i + 2], f(k) + 6 * Math.sin(i * 7.3)); } return out; };
   window.put = (trip, shots) => placeShots(shots, trip.stops, trip.legs).map(where);
   window.same = (got, want) => JSON.stringify(got) === JSON.stringify(want) ? null : `got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`;
 """
@@ -89,7 +91,15 @@ CHECKS = {
         "(async () => same(shape(await fromTrack(rec([48.8606, 2.3376], [[[48.8584, 2.2945], 45, 30], [[48.80, 2.13], 70]])))?.modes, ['car', 'car']))()",
     "recording: a loop that ends where it began opens as a trip that follows the trail":
         """(async () => { const t = await fromTrack(rec([46.62, 7.9], ring([46.62, 7.9], 1.5).map(p => [p, 4]))), tl = await TV.load({ title: t.title, stops: t.stops, modes: t.modes, tracks: t.tracks }, 'test');
-            return tl.ready && tl.legs.length === 2 && tl.legs.every(l => /^4\.\d km$/.test(l.km)) ? null : `got ${JSON.stringify(tl.legs)}`; })()""",
+            return tl.ready && tl.legs.length === 2 && tl.legs.every(l => /^4\\.\\d km$/.test(l.km)) ? null : `got ${JSON.stringify(tl.legs)}`; })()""",
+    "recording: a hike to a summit 400 m up counts the climb and the highest point":
+        """(async () => { const t = await fromTrack(withAlt(rec([46.62, 7.9], [[[46.65, 7.93], 3.5, 40], [[46.62, 7.9], 4]]), k => 1000 + 400 * Math.min(1, k / 4.08)), 4), v = Object.values(t.tracks);
+            const up = v.map(x => x.up), top = Math.max(...v.map(x => x.top)); return Math.abs(up[0] - 400) < 25 && up[1] < 25 && Math.abs(top - 1400) < 15 && v.every(x => x.alt.length === x.path.length / 2) ? null : `climbs ${up}, top ${top}`; })()""",
+    "recording: heights show on the end card, and old recordings without them still work":
+        """(async () => { const t = await fromTrack(withAlt(rec([46.62, 7.9], [[[46.65, 7.93], 3.5, 40], [[46.62, 7.9], 4]]), k => 1000 + 400 * Math.min(1, k / 4.08)), 4);
+            await TV.load({ title: t.title, stops: t.stops, modes: t.modes, tracks: t.tracks }, 'test'); const flat = rec([46.62, 7.9], [[[46.65, 7.93], 3.5, 40]]), old = [];
+            for (let i = 0; i < flat.length; i += 3) old.push(flat[i], flat[i + 1], flat[i + 2], -100000); const o = await fromTrack(old, 4);
+            return o && !Object.values(o.tracks)[0].alt ? null : 'a recording without heights got some'; })()""",
     "recording: standing in one spot makes no trip":
         "(async () => same(await fromTrack(rec([48.8606, 2.3376], [[[48.8607, 2.3377], 3, 90]])), null))()",
 }
