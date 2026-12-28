@@ -344,7 +344,12 @@ const climbed = h => { let up = 0, ref = h[0]; for (const x of h) { if (x - ref 
 // flat is [seconds, lat, lng, ...] (w = 3) or [seconds, lat, lng, altitude, ...] (w = 4, as the app records; -100000 is unknown)
 async function fromTrack(flat, w = 3) {
   const P = []; for (let i = 0; i + w - 1 < flat.length; i += w) P.push({ t: flat[i], lat: flat[i + 1], lng: flat[i + 2], alt: w > 3 && flat[i + 3] > -1e4 ? flat[i + 3] : null });
-  if (P.length < 2) return null; const d = (a, b) => KM(a.lng, a.lat, b.lng, b.lat), n = P.length;
+  const d = (a, b) => KM(a.lng, a.lat, b.lng, b.lat), kmh = (a, b) => d(a, b) / Math.max(1, b.t - a.t) * 3600;
+  // a phone's first fix, or a single bad one, can be hundreds of metres off: drop a point that only an impossibly fast
+  // hop reaches (over 150 km/h within two minutes), so it can't turn a ride into a car journey or open a loop
+  while (P.length > 2 && P[1].t - P[0].t < 120 && d(P[0], P[1]) > .2 && kmh(P[0], P[1]) > 150) P.shift();
+  for (let i = 1; i + 1 < P.length; i++) { const a = P[i - 1], p = P[i], b = P[i + 1]; if (b.t - a.t < 240 && d(a, p) > .2 && kmh(a, p) > 150 && kmh(p, b) > 150 && d(a, b) < .5 * Math.min(d(a, p), d(p, b))) P.splice(i--, 1); }
+  if (P.length < 2) return null; const n = P.length;
   const run = [0]; for (let i = 1; i < n; i++) run.push(run[i - 1] + d(P[i - 1], P[i])); const along = (i, j) => run[j] - run[i];
   let span = 0; for (const p of P) span = Math.max(span, d(P[0], p)); if (run[n - 1] < .3 || span < .15) return null;
   // the scales: a road trip keeps its old ones (a stay of 40 minutes within 3 km, places at least 15 km apart); a hike,

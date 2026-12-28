@@ -100,6 +100,9 @@ CHECKS = {
             await TV.load({ title: t.title, stops: t.stops, modes: t.modes, tracks: t.tracks }, 'test'); const flat = rec([46.62, 7.9], [[[46.65, 7.93], 3.5, 40]]), old = [];
             for (let i = 0; i < flat.length; i += 3) old.push(flat[i], flat[i + 1], flat[i + 2], -100000); const o = await fromTrack(old, 4);
             return o && !Object.values(o.tracks)[0].alt ? null : 'a recording without heights got some'; })()""",
+    "recording: a bad first fix and a GPS spike don't turn a bike loop into a car journey":
+        """(async () => { const f = rec([52.37, 4.9], ring([52.37, 4.9], 5).map(p => [p, 19])); f.splice(30, 0, f[30] - 5, 52.4, 4.95); f.unshift(f[0] - 9, 52.366, 4.9);
+            return same(shape(await fromTrack(f)), { n: 3, modes: ['cycle', 'cycle'] }); })()""",
     "recording: standing in one spot makes no trip":
         "(async () => same(await fromTrack(rec([48.8606, 2.3376], [[[48.8607, 2.3377], 3, 90]])), null))()",
 }
