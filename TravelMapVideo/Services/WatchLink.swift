@@ -73,15 +73,33 @@ final class WatchLink: NSObject, WCSessionDelegate {
         watchApp = WCSession.default.isPaired && WCSession.default.isWatchAppInstalled
     }
 
+    /// Saves a journey under the name the watch gave it and tells the watch, which then lets go of its copy.
+    /// A journey sent twice is saved once.
+    nonisolated private static func save(_ info: [String: Any], move file: URL? = nil) {
+        let started = (info["started"] as? Double).map { Int($0) } ?? Int(Date().timeIntervalSince1970)
+        let kind = info["kind"] as? String ?? "road"
+        let safe = ["hike", "bike"].contains(kind) ? kind : "road"
+        let name = "journey-\(started)-\(safe).csv"
+        let target = folder.appendingPathComponent(name)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? FileManager.default.removeItem(at: target)
+        if let file {
+            guard (try? FileManager.default.moveItem(at: file, to: target)) != nil else { return }
+        } else {
+            guard let data = info["csv"] as? Data, (try? data.write(to: target)) != nil else { return }
+        }
+        WCSession.default.transferUserInfo(["received": info["name"] as? String ?? name])
+    }
+
     nonisolated func session(_ session: WCSession, didReceive file: WCSessionFile) {
         // The file is deleted when this returns, so it is moved here, before going to the main actor.
-        let started = (file.metadata?["started"] as? Double).map { Int($0) } ?? Int(Date().timeIntervalSince1970)
-        let kind = file.metadata?["kind"] as? String ?? "road"
-        let safe = ["hike", "bike"].contains(kind) ? kind : "road"
-        let target = Self.folder.appendingPathComponent("journey-\(started)-\(safe).csv")
-        try? FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
-        try? FileManager.default.removeItem(at: target)
-        try? FileManager.default.moveItem(at: file.fileURL, to: target)
+        Self.save(file.metadata ?? [:], move: file.fileURL)
+        Task { @MainActor in reload() }
+    }
+
+    nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) {
+        guard userInfo["csv"] is Data else { return }
+        Self.save(userInfo)
         Task { @MainActor in reload() }
     }
 

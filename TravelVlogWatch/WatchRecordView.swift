@@ -58,11 +58,12 @@ struct WatchRecordView: View {
     @ViewBuilder private var sending: some View {
         if let problem = link.problem {
             Text(problem).font(.footnote).foregroundStyle(.secondary)
-            Button("Send Again") { link.flush() }
+            Button("Send Again") { link.retry() }
         } else if link.waiting > 0 {
             Label(link.waiting == 1 ? "Sending your journey to iPhone" : "Sending \(link.waiting) journeys to iPhone",
                   systemImage: "iphone.and.arrow.forward")
                 .font(.footnote).foregroundStyle(.secondary)
+            Button("Send Again") { link.retry() }
         } else if points > 1 {
             Label("Sent. Open Travel Vlog on your iPhone to make the trip.", systemImage: "checkmark.circle")
                 .font(.footnote).foregroundStyle(.secondary)

@@ -2,14 +2,15 @@ import Foundation
 import Observation
 import WatchConnectivity
 
-/// Sends finished journeys from the watch to the iPhone. Each one waits in an outbox until the iPhone has it;
-/// WatchConnectivity queues the file, so it goes over when the iPhone is near, even hours later and with the iPhone app
-/// closed. Travel Vlog on the iPhone keeps it (WatchLink) until a trip is made from it.
+/// Sends finished journeys from the watch to the iPhone. Each one waits in an outbox until the iPhone says it has saved
+/// it, so nothing is lost if a transfer is dropped; WatchConnectivity queues what is sent, so it goes over when the iPhone
+/// is near, even hours later and with the iPhone app closed. Travel Vlog on the iPhone keeps it (WatchLink) until a trip
+/// is made from it.
 @MainActor @Observable
 final class PhoneLink: NSObject, WCSessionDelegate {
     static let shared = PhoneLink()
 
-    /// Journeys that haven't reached the iPhone yet.
+    /// Journeys the iPhone hasn't confirmed yet.
     private(set) var waiting = 0
     /// The last problem sending, if any.
     private(set) var problem: String?
@@ -17,6 +18,11 @@ final class PhoneLink: NSObject, WCSessionDelegate {
     /// Files are named journey-<start>-<kind>.csv, so what to send with them survives the app being ended.
     private let outbox = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("outbox", isDirectory: true)
+    /// Sent since the app opened; each launch sends again whatever the iPhone hasn't confirmed.
+    private var sent: Set<String> = []
+    /// Smaller journeys (most hikes and rides) go as user info, which is delivered more dependably than files;
+    /// longer ones as a file.
+    private static let inline = 48_000
 
     override init() {
         super.init()
@@ -33,25 +39,35 @@ final class PhoneLink: NSObject, WCSessionDelegate {
         let copy = outbox.appendingPathComponent("journey-\(Int(started))-\(kind).csv")
         try? FileManager.default.removeItem(at: copy)
         do { try FileManager.default.copyItem(at: file, to: copy) } catch { problem = "The journey couldn't be saved for sending."; return }
+        sent.remove(copy.lastPathComponent)
         flush()
     }
 
-    /// Sends every journey in the outbox that isn't already on its way.
-    func flush() {
+    /// Sends again whatever the iPhone hasn't confirmed (also after an error).
+    func retry() { sent = []; flush() }
+
+    /// Sends every journey in the outbox that hasn't been sent since the app opened.
+    private func flush() {
         problem = nil
         defer { count() }
         guard WCSession.isSupported(), WCSession.default.activationState == .activated else { return }
-        // Without the iPhone app the file would be dropped on arrival, so it waits here.
+        // Without the iPhone app it would be dropped on arrival, so it waits here.
         guard WCSession.default.isCompanionAppInstalled else {
             if !files().isEmpty { problem = "Travel Vlog isn't on your iPhone. Your journey waits here until it is." }
             return
         }
-        let going = Set(WCSession.default.outstandingFileTransfers.map { $0.file.fileURL.lastPathComponent })
-        for file in files() where !going.contains(file.lastPathComponent) {
+        for file in files() where !sent.contains(file.lastPathComponent) {
+            let name = file.lastPathComponent
             let parts = file.deletingPathExtension().lastPathComponent.split(separator: "-")
-            let info: [String: Any] = ["started": Double(parts.count > 1 ? String(parts[1]) : "") ?? 0,
+            var info: [String: Any] = ["name": name, "started": Double(parts.count > 1 ? String(parts[1]) : "") ?? 0,
                                        "kind": parts.count > 2 ? String(parts[2]) : "road"]
-            WCSession.default.transferFile(file, metadata: info)
+            if let data = try? Data(contentsOf: file), data.count <= Self.inline {
+                info["csv"] = data
+                WCSession.default.transferUserInfo(info)
+            } else {
+                WCSession.default.transferFile(file, metadata: info)
+            }
+            sent.insert(name)
         }
     }
 
@@ -70,16 +86,28 @@ final class PhoneLink: NSObject, WCSessionDelegate {
         Task { @MainActor in flush() }
     }
 
+    /// The iPhone confirms each journey it has saved; only then does it leave the outbox.
+    nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) {
+        guard let name = userInfo["received"] as? String, !name.contains("/") else { return }
+        Task { @MainActor in
+            try? FileManager.default.removeItem(at: outbox.appendingPathComponent(name))
+            count()
+        }
+    }
+
     nonisolated func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer, error: Error?) {
-        let file = fileTransfer.file.fileURL
+        let name = fileTransfer.file.fileURL.lastPathComponent
         let message = error?.localizedDescription
         Task { @MainActor in
-            if let message {
-                problem = "Not sent yet: \(message)"
-            } else {
-                try? FileManager.default.removeItem(at: file)
-            }
-            count()
+            if let message { sent.remove(name); problem = "Not sent yet: \(message)" }
+        }
+    }
+
+    nonisolated func session(_ session: WCSession, didFinish userInfoTransfer: WCSessionUserInfoTransfer, error: Error?) {
+        let name = userInfoTransfer.userInfo["name"] as? String
+        let message = error?.localizedDescription
+        Task { @MainActor in
+            if let message { if let name { sent.remove(name) }; problem = "Not sent yet: \(message)" }
         }
     }
 }
