@@ -76,6 +76,11 @@ struct VideoStepView: View {
                 optionPicker("Look", selection: $doc.style,
                              options: [("classic", "Classic"), ("cinematic", "Cinematic"), ("postcard", "Retro postcard"), ("minimal", "Minimal")])
                 VStack(alignment: .leading, spacing: Spacing.xs) {
+                    optionPicker("Photo transition", selection: $doc.reveal, options: Self.reveals.map { ($0.0, $0.1) })
+                    Text(Self.reveals.first { $0.0 == doc.reveal }?.2 ?? "")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                VStack(alignment: .leading, spacing: Spacing.xs) {
                     Text("Video length").font(.subheadline.weight(.semibold))
                     SwiftUI.Picker("Video length", selection: $doc.len) {
                         Text("Automatic").tag(Double?.none)
@@ -222,6 +227,16 @@ struct VideoStepView: View {
 
     private static let colors: [(String, String)] = [("#ff4b2e", "Coral"), ("#ffc21a", "Yellow"), ("#19b8e6", "Sky blue"),
                                                      ("#e0338a", "Pink"), ("#7bd12e", "Lime")]
+
+    /// Photo transitions at each place: value, name, and what it looks like.
+    private static let reveals: [(String, String, String)] = [
+        ("stack", "Stack", "Prints fly out of the pin, pile up, then slip back in."),
+        ("fade", "Fade", "Each photo fades into the next while slowly zooming in."),
+        ("slide", "Swipe", "Photos swipe in from the right, like stories."),
+        ("flip", "Flip", "The print turns over to show the next photo."),
+        ("drop", "Drop", "Instant prints drop onto a loose pile."),
+        ("circle", "Circle", "Each photo opens as a circle growing out of the pin."),
+    ]
 
     private var shapeNote: String {
         switch doc.shape {

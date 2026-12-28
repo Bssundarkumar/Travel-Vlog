@@ -265,14 +265,40 @@ gl_FragColor=vec4(o,k);}` });
   }
   function marks(g, c, tl, t, r = 27) { for (const l of tl.legs) for (const s of l.shots) { const k = ss(s.T + tl.SH * .84, s.T + tl.SH, t); if (!k) continue; const q = project(c, s.x, s.y); if (!q || q[0] < -40 || q[0] > FW + 40 || q[1] < -40 || q[1] > FH + 40) continue;
     g.save(); g.globalAlpha = k; g.beginPath(); g.arc(q[0], q[1], (r + 5) * k, 0, 7); g.fillStyle = '#fff'; g.fill(); g.beginPath(); g.arc(q[0], q[1], r * k, 0, 7); g.clip(); g.drawImage(s.pic.thumb, q[0] - r, q[1] - r, r * 2, r * 2); g.restore(); } }
-  function photos(g, c, s, x, T1, PH) { // prints fly out of the pin, stack up, then slip back into it
-    const q = project(c, s.x, s.y) || [FW / 2, yb(1330)], out = ss(T1 - .7, T1 - .12, x), o3 = out * out;
-    s.pics.forEach((ph, i) => { const a = x - .5 - i * PH; if (a <= 0) return; const im = ph.get(); if (!im) return void ph.load(); const e = ss(0, .62, a), k = mix(.12, 1, e) * mix(1, .1, o3), f = e * (1 - o3), ar = im.width / im.height, w = Math.min(800, 860 * ar) * Z, h = w / ar, rot = [-.055, .04, -.02][i % 3] * f + (1 - e) * (i % 2 ? -.3 : .3);
-      const cx = mix(q[0], FW / 2 + [0, 14, -12][i % 3], f), cy = mix(q[1], yt(640) + [0, 10, -8][i % 3], f), last = i === s.pics.length - 1, dim = last ? 0 : .28 * ss(0, .5, x - .5 - (i + 1) * PH);
-      const cap = ph.caption ? 96 * Z : 0, paper = ST.frame || '#fff';
-      g.save(); g.globalAlpha = cl(a / .22) * (1 - ss(.8, 1, out)); g.translate(cx, cy - cap / 2); g.rotate(rot); g.scale(k, k); g.shadowColor = 'rgba(0,10,20,.5)'; g.shadowBlur = 46 * S; g.shadowOffsetY = 16 * S; g.fillStyle = paper; g.fillRect(-w / 2 - 22, -h / 2 - 22, w + 44, h + 44 + cap); g.shadowColor = 'transparent';
-      if (cap) { g.fillStyle = ST.ink; g.textAlign = 'center'; g.textBaseline = 'middle'; let z = (ST.paper ? 60 : 50) * Z; do g.font = `${ST.paper ? 400 : 600} ${z}px ${ST.cap}, "Barlow Condensed", cursive`; while (g.measureText(ph.caption).width > w - 20 && (z -= 2) > 26); g.fillText(ph.caption, 0, h / 2 + 22 + cap / 2 - 8); }
-      const z = 1 + .035 * a / (PH + 1), sw = im.width / z, sh = im.height / z; g.drawImage(im, (im.width - sw) / 2, (im.height - sh) / 2, sw, sh, -w / 2, -h / 2, w, h); if (ph.credit) credit(g, ph.credit, w, h); if (dim) { g.fillStyle = `rgba(2,20,34,${dim})`; g.fillRect(-w / 2, -h / 2, w, h); } g.restore(); });
+  // How the photos at a place come and go. "stack" is the first one: prints fly out of the pin, stack up, then slip back into it.
+  const REVEALS = ['stack', 'fade', 'slide', 'flip', 'drop', 'circle'];
+  function print(g, ph, im, w, h, cap, z, dim) { // one print centred on the origin: paper, the picture slowly closing in, caption, credit
+    g.shadowColor = 'rgba(0,10,20,.5)'; g.shadowBlur = 46 * S; g.shadowOffsetY = 16 * S; g.fillStyle = ST.frame || '#fff'; g.fillRect(-w / 2 - 22, -h / 2 - 22, w + 44, h + 44 + cap); g.shadowColor = 'transparent';
+    if (cap && ph.caption) { g.fillStyle = ST.ink; g.textAlign = 'center'; g.textBaseline = 'middle'; let f = (ST.paper ? 60 : 50) * Z; do g.font = `${ST.paper ? 400 : 600} ${f}px ${ST.cap}, "Barlow Condensed", cursive`; while (g.measureText(ph.caption).width > w - 20 && (f -= 2) > 26); g.fillText(ph.caption, 0, h / 2 + 22 + cap / 2 - 8); }
+    const sw = im.width / z, sh = im.height / z; g.drawImage(im, (im.width - sw) / 2, (im.height - sh) / 2, sw, sh, -w / 2, -h / 2, w, h); if (ph.credit) credit(g, ph.credit, w, h); if (dim > .002) { g.fillStyle = `rgba(2,20,34,${dim})`; g.fillRect(-w / 2, -h / 2, w, h); }
+  }
+  function photos(g, c, s, x, T1, PH, how) { // x: seconds into the stay, T1: the stay's length
+    const q = project(c, s.x, s.y) || [FW / 2, yb(1330)], out = ss(T1 - .7, T1 - .12, x), o3 = out * out, n = s.pics.length, X = FW / 2, Y = yt(640);
+    s.pics.forEach((ph, i) => { const a = x - .5 - i * PH; if (a <= 0) return; const im = ph.get(); if (!im) return void ph.load();
+      const nx = i < n - 1 ? a - PH : -1, last = i === n - 1, ar = im.width / im.height, w = Math.min(800, 860 * ar) * Z, h = w / ar, cap = ph.caption ? 96 * Z : 0, z = 1 + .035 * a / (PH + 1);
+      g.save();
+      if (how === 'fade') { // a slow cross-fade, the picture drifting closer the whole time
+        const gone = ss(.15, .55, nx); if (gone >= 1) return void g.restore(); const e = ss(0, .55, a), k = mix(.94, 1, e) * mix(1, 1.06, out);
+        g.globalAlpha = e * (1 - gone) * (1 - out); g.translate(X, Y - cap / 2); g.scale(k, k); print(g, ph, im, w, h, cap, 1 + .1 * a / (PH + 1), 0);
+      } else if (how === 'slide') { // swiped in from the right like a story, swiped away to the left
+        const off = ss(0, .55, nx); if (off >= 1) return void g.restore(); const e = back(a / .6), dx = X + w / 2 + 80 * Z, o = ss(0, 1, out);
+        g.globalAlpha = cl(a / .12); g.translate(X + (1 - e) * dx - (off + o) * dx, Y - cap / 2); g.rotate((1 - cl(e)) * .07 - (off + o) * .07); print(g, ph, im, w, h, cap, z, 0);
+      } else if (how === 'flip') { // the print turns over to show the next one
+        const t0 = i ? .3 : 0, sx = Math.min(ss(t0, t0 + (i ? .3 : .45), a), last ? 1 - ss(0, 1, out) : 1 - ss(0, .3, nx)); if (sx <= .004 || (!last && nx >= .3)) return void g.restore();
+        const m = i ? 0 : 1 - ss(0, .45, a), k = mix(1, .55, Math.max(m, out)); g.translate(mix(X, q[0], Math.max(m, out)), mix(Y - cap / 2, q[1], Math.max(m, out))); g.scale(k * sx, k * mix(1, 1.08, 1 - sx)); print(g, ph, im, w, h, cap, z, .55 * (1 - sx));
+      } else if (how === 'drop') { // instant prints dropped from above onto a loose pile, which slides away at the end
+        const j = [[-.07, 0, 0], [.06, 26, -18], [-.035, -22, 14], [.085, 14, 22], [-.05, -16, -20]][i % 5], e = cl(a / .6), y = mix(-h - 200 * Z, Y + j[2] * Z, back(e)) + o3 * (FH + h), pc = (ph.caption ? 96 : 80) * Z;
+        g.globalAlpha = cl(a / .1); g.translate(X + j[1] * Z, y - pc / 2); g.rotate(j[0] + (1 - e) * (i % 2 ? -.25 : .25) + o3 * (i % 2 ? .35 : -.35)); print(g, ph, im, w, h, pc, z, last ? 0 : .28 * ss(0, .5, nx));
+      } else if (how === 'circle') { // opens as a circle that grows out of the pin (the next ones from the middle), and the last closes back into the pin
+        if (nx >= .6) return void g.restore(); const e = ss(0, .6, a), f = e * (1 - out), r = (Math.hypot(w + 44, h + 44 + cap) / 2 + 6) * f, o0 = i && !last ? [X, Y] : i ? (out ? q : [X, Y]) : q, cx = mix(o0[0], X, f), cy = mix(o0[1], Y, f);
+        if (r < 1) return void g.restore(); g.save(); g.beginPath(); g.arc(cx, cy, r, 0, 7); g.clip(); g.translate(X, Y - cap / 2); print(g, ph, im, w, h, cap, z, 0); g.restore();
+        const ring = Math.max(cl((1 - e) * 5), cl(out * 5)); if (ring > .01) { g.globalAlpha = ring; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.strokeStyle = '#fff'; g.lineWidth = 10 * Z; g.shadowColor = 'rgba(0,10,20,.45)'; g.shadowBlur = 18 * S; g.stroke(); }
+      } else { // stack
+        const e = ss(0, .62, a), k = mix(.12, 1, e) * mix(1, .1, o3), f = e * (1 - o3), rot = [-.055, .04, -.02][i % 3] * f + (1 - e) * (i % 2 ? -.3 : .3);
+        const cx = mix(q[0], X + [0, 14, -12][i % 3], f), cy = mix(q[1], Y + [0, 10, -8][i % 3], f), dim = last ? 0 : .28 * ss(0, .5, x - .5 - (i + 1) * PH);
+        g.globalAlpha = cl(a / .22) * (1 - ss(.8, 1, out)); g.translate(cx, cy - cap / 2); g.rotate(rot); g.scale(k, k); print(g, ph, im, w, h, cap, z, dim);
+      }
+      g.restore(); });
   }
   function credit(g, text, w, h) { // the photographer and licence, small along the bottom of the print
     g.save(); g.font = '500 22px Barlow, sans-serif'; g.textAlign = 'right'; g.textBaseline = 'bottom'; const tw = Math.min(g.measureText(text).width, w - 24);
@@ -379,7 +405,7 @@ gl_FragColor=vec4(o,k);}` });
       names(g, c, shown.filter(s => s.i <= p.i + (leg ? 1 : 0)).reverse(), tl, 44, busy, t); near.forEach(s => s.q && pin(g, s.q, tl.color, 11 + 4 * cl(s.k)));
       const ride = leg ? [tl.legs[p.i], d, ss(0, .5, u * tl.legs[p.i].base)] : p.i ? [tl.legs[p.i - 1], tl.legs[p.i - 1].len, 1 - ss(0, .45, t - p.a)] : null; if (ride) { vehicle(g, c, ...ride, t); if (tl.face) badge(g, c, ...ride, t, tl.color); }
       near.forEach(s => s.q && plate(g, s.q, s, s.k, tl.color)); live.forEach(({ s, q, a }) => { pin(g, q, '#0c2b30', 9 * cl(a * 8) * cl((1 - a) * 8)); roadShot(g, q, s, a); });
-      if (leg) hud(g, tl, tl.legs[p.i], p, u, d); else if (tl.stops[p.i].pics?.length) photos(g, c, tl.stops[p.i], t - p.a, p.b - p.a, tl.PH); }
+      if (leg) hud(g, tl, tl.legs[p.i], p, u, d); else if (tl.stops[p.i].pics?.length) photos(g, c, tl.stops[p.i], t - p.a, p.b - p.a, tl.PH, tl.reveal); }
     if (p.type === 'intro' && G < .5) { const s = shown[0]; s.q = project(c, s.x, s.y); pin(g, s.q, tl.color, 15 * (1 - G * 2)); plate(g, s.q, s, s.k, tl.color); }
     if (p.type === 'outro') { names(g, c, shown, tl, 42, u > .3 ? [[0, yb(1150), FW, FH]] : [], t); const s = shown.at(-1); if (s.k > .01 && s.q) plate(g, s.q, s, s.k, tl.color); endCard(g, tl, u); }
     finish(g); if (used && G < 1) mapCredit(g);
@@ -420,5 +446,5 @@ gl_FragColor=vec4(o,k);}` });
   // the drawing instead of the export stopping to wait for each one.
   function plan(tl, w) { const keys = new Set(); if (!detail() || !have) return []; for (let t = 0; t < tl.dur && keys.size < 900; t += .1) { const { cam: c } = state(tl, t); if (globeA(c) < 1) for (const l of needed(c, w)) if (fromApple(l.k)) keys.add(l.key); } return [...keys]; }
   async function warm(tl, t, w, span = 3) { await ready; for (let s = 0; s <= span; s += 1) if (t + s < tl.dur) { const { cam: c, p } = state(tl, t + s); soon(tl, p, t + s).forEach(p => p.get() || p.load()); if (c.globe && c.W > .04) GK.forEach(tile); if (globeA(c) < 1) needed(c, w).sort((a, b) => b.k - a.k).slice(0, 24).forEach(l => tile(l.key)); } }
-  const api = { get kind() { return kind; }, get FW() { return FW; }, get FH() { return FH; }, SHAPES: Object.keys(SHAPES), shape, size, build, draw, avatar, settle, warm, plan, ready, dist, pick, unproject, STYLES: Object.keys(STYLES), onload: null, onlost: null, get lost() { return lost; } }; return api;
+  const api = { get kind() { return kind; }, get FW() { return FW; }, get FH() { return FH; }, SHAPES: Object.keys(SHAPES), shape, size, build, draw, avatar, settle, warm, plan, ready, dist, pick, unproject, STYLES: Object.keys(STYLES), REVEALS, onload: null, onlost: null, get lost() { return lost; } }; return api;
 })();
