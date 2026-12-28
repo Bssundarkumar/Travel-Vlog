@@ -103,6 +103,17 @@ CHECKS = {
     "recording: a bad first fix and a GPS spike don't turn a bike loop into a car journey":
         """(async () => { const f = rec([52.37, 4.9], ring([52.37, 4.9], 5).map(p => [p, 19])); f.splice(30, 0, f[30] - 5, 52.4, 4.95); f.unshift(f[0] - 9, 52.366, 4.9);
             return same(shape(await fromTrack(f)), { n: 3, modes: ['cycle', 'cycle'] }); })()""",
+    "recording: a chosen hike is on foot all the way, even where it was fast":
+        """(async () => { const t = await fromTrack(rec([46.62, 7.9], [[[46.65, 7.93], 12, 30], [[46.62, 7.9], 4]]), 3, 'hike');
+            return same([shape(t), t.kind, t.title.split(' ')[0]], [{ n: 3, modes: ['walk', 'walk'] }, 'hike', 'Hike']); })()""",
+    "recording: a chosen long bike ride keeps a ride's stops, by bicycle":
+        """(async () => { const t = await fromTrack(rec([52.37, 4.9], [[[52.6, 5.3], 24, 25], [[52.37, 4.9], 24]]), 3, 'bike');
+            return same([shape(t), t.kind], [{ n: 3, modes: ['cycle', 'cycle'] }, 'bike']); })()""",
+    "recording: a road trip chosen as one still guesses the vehicle":
+        "(async () => same(shape(await fromTrack(rec([38.717, -9.133], [[[40.417, -3.703], 95]]), 3, 'road')), { n: 2, modes: ['car'] }))()",
+    "recording: a hike opens and keeps its kind":
+        """(async () => { const t = await fromTrack(withAlt(rec([46.62, 7.9], [[[46.65, 7.93], 3.5, 40], [[46.62, 7.9], 4]]), k => 1000 + 400 * Math.min(1, k / 4.08)), 4, 'hike');
+            await TV.load({ title: t.title, stops: t.stops, modes: t.modes, tracks: t.tracks, kind: t.kind }, 'test'); return same(JSON.parse(localStorage.getItem('travel-map-video:trip') || '{}').kind, 'hike'); })()""",
     "recording: standing in one spot makes no trip":
         "(async () => same(await fromTrack(rec([48.8606, 2.3376], [[[48.8607, 2.3377], 3, 90]])), null))()",
 }

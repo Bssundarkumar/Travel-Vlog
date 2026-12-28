@@ -303,11 +303,24 @@ gl_FragColor=vec4(o,k);}` });
   function hud(g, tl, l, p, u, d) {
     const k = ss(.02, .12, u) * (1 - ss(.9, .99, u)); if (!k) return; const a = tl.stops[p.i].name, b = tl.stops[p.i + 1].name;
     g.save(); g.globalAlpha = k; g.translate(FW / 2, (1 - k) * 30); g.scale(Z, Z); const Y = v => (yb(v) - FH / 2) / Z + FH / 2 / Z; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; const s = `${a} → ${b}`; fitText(g, s, 600, 54, 900, 34); shadowText(g, s, 0, Y(1462));
-    const h = l.hill, j = h ? at(l, d).i : 0; g.font = F(700, 132); shadowText(g, dist(tl, l.km * d / l.len), 0, Y(1586)); g.font = F(500, 46); shadowText(g, VERB[l.mode] + (h ? `   ·   ↑ ${height(tl, h.upTo[j])}` : ''), 0, Y(1646));
+    const h = l.hill, j = h ? at(l, d).i : 0; g.font = F(700, 132); shadowText(g, dist(tl, l.km * d / l.len), 0, Y(1586)); g.font = F(500, 46); shadowText(g, (tl.kind === 'hike' && l.mode === 'walk' ? 'hiking' : VERB[l.mode]) + (h ? `   ·   ↑ ${height(tl, h.upTo[j])}` : ''), 0, Y(1646));
     if (h) profile(g, tl, l, d, Y(1300), Y(1400)); g.restore();
   }
   // The journey's heights as a small hill-shaped chart over the sign, the part done so far brighter, with a dot and the
   // height where the vehicle is now. Only for journeys recorded with altitudes that go up or down 15 m or more.
+  // A hike's or a ride's end card: the whole route's heights, drawn left to right as it fills in (k from 0 to 1), a dot at
+  // each place, and the highest point marked.
+  function trail(g, tl, top, bottom, k) {
+    const W = 760, pts = []; let off = 0; const L = tl.legs.reduce((a, l) => a + l.len, 0);
+    tl.legs.forEach(l => { if (l.alt?.length === l.ds.length) l.alt.forEach((a, j) => pts.push([off + l.ds[j], a])); else pts.push([off, NaN], [off + l.len, NaN]); off += l.len; });
+    const ok = pts.filter(p => Number.isFinite(p[1])), lo = Math.min(...ok.map(p => p[1])), hi = Math.max(...ok.map(p => p[1])); if (!ok.length || hi - lo < 15) return;
+    const X = x => -W / 2 + W * x / L, H = a => bottom - (bottom - top) * (a - lo) / (hi - lo), top1 = ok.reduce((a, p) => p[1] > a[1] ? p : a);
+    g.save(); g.beginPath(); g.rect(-W / 2 - 20, top - 80, (W + 40) * k, bottom - top + 100); g.clip();
+    g.beginPath(); g.moveTo(X(ok[0][0]), bottom); ok.forEach(p => g.lineTo(X(p[0]), H(p[1]))); g.lineTo(X(ok.at(-1)[0]), bottom); g.closePath(); g.fillStyle = 'rgba(255,255,255,.22)'; g.fill();
+    g.beginPath(); ok.forEach(p => g.lineTo(X(p[0]), H(p[1]))); g.lineJoin = 'round'; g.strokeStyle = '#fff'; g.lineWidth = 4; g.stroke();
+    off = 0; [0, ...tl.legs.map(l => off += l.len)].forEach(x => { const near = ok.reduce((a, p) => Math.abs(p[0] - x) < Math.abs(a[0] - x) ? p : a); g.beginPath(); g.arc(X(x), H(near[1]), 9, 0, 2 * Math.PI); g.fillStyle = tl.color || '#fff'; g.fill(); g.lineWidth = 3; g.strokeStyle = '#fff'; g.stroke(); });
+    g.font = F(600, 36); g.textAlign = 'center'; g.fillStyle = '#fff'; g.fillText(`▲ ${height(tl, top1[1])}`, cl(X(top1[0]), -W / 2 + 80, W / 2 - 80), H(top1[1]) - 20); g.restore();
+  }
   function profile(g, tl, l, d, top, bottom) {
     const h = l.hill, W = 640, X = j => -W / 2 + W * l.ds[j] / l.len, H = a => bottom - (bottom - top) * (a - h.lo) / (h.hi - h.lo), n = l.alt.length, here = -W / 2 + W * d / l.len;
     const v = at(l, d), a = mix(l.alt[v.i], l.alt[Math.min(v.i + 1, n - 1)], (d - l.ds[v.i]) / ((l.ds[Math.min(v.i + 1, n - 1)] - l.ds[v.i]) || 1)), shape = () => { g.beginPath(); g.moveTo(X(0), bottom); for (let j = 0; j < n; j++) g.lineTo(X(j), H(l.alt[j])); g.lineTo(X(n - 1), bottom); g.closePath(); };
@@ -330,6 +343,7 @@ gl_FragColor=vec4(o,k);}` });
     const n = tl.km * ss(.38, .66, u); fitText(g, dist(tl, tl.km), 700, 220, 960); g.fillText(dist(tl, n), 0, Y(1460));
     const pl = (n, a, b = a + 's') => `${n} ${n === 1 ? a : b}`, places = tl.stops.filter((s, i) => !tl.stops.slice(0, i).some(o => o.name === s.name && Math.hypot(o.lng - s.lng, o.lat - s.lat) < .003)).length, bits = [pl(places, 'place'), pl(tl.legs.length, 'journey')]; if (tl.countries > 1) bits.splice(1, 0, pl(tl.countries, 'country', 'countries')); g.font = F(500, 58); g.fillText(bits.join('   ·   '), 0, Y(1552));
     const line = [tl.dates, tl.stats?.line].filter(Boolean).join('   ·   '); if (line) { g.globalAlpha = k * ss(.5, .62, u); fitText(g, line, 500, 42, 960, 26); g.fillText(line, 0, Y(1628)); g.globalAlpha = k; }
+    if (tl.kind && tl.legs.some(l => l.hill)) trail(g, tl, Y(1010), Y(1110), ss(.4, .7, u));
     g.font = F(500, 32); g.fillStyle = 'rgba(255,255,255,.75)'; g.fillText(styled() ? 'Map: Apple Maps' : apple ? 'Satellite map: NASA Earth Observatory, Blue Marble; Apple Maps' : 'Satellite map: NASA Earth Observatory, Blue Marble', 0, Y(1720)); g.restore();
   }
 

@@ -21,6 +21,12 @@ struct RecordingView: View {
     @State private var problem: String?
     @State private var confirmDiscard = false
     @State private var pulse = false
+    @State private var up = 0.0
+    @State private var kind = "road"
+    @State private var clock = Date()
+    @State private var lastAt: Double = 0
+    /// The last choice of Road trip, Hike or Bike ride, offered again next time.
+    @AppStorage("recordingKindChoice") private var choice = "road"
 
     var body: some View {
         ScrollView {
@@ -34,7 +40,7 @@ struct RecordingView: View {
                     .accessibilityHidden(true)
 
                 VStack(spacing: Spacing.xs) {
-                    Text(on ? "Recording your journey" : "Record a Journey")
+                    Text(on ? Self.recordingTitle[kind] ?? "Recording your journey" : "Record a Journey")
                         .font(.title2.weight(.semibold))
                         .accessibilityAddTraits(.isHeader)
                     Text(on ? "You can lock your iPhone or use other apps. Travel Vlog keeps following your route."
@@ -43,10 +49,23 @@ struct RecordingView: View {
                         .multilineTextAlignment(.center)
                 }
 
+                if !on {
+                    Picker("What are you recording?", selection: $choice) {
+                        ForEach(Self.kinds, id: \.id) { k in Label(k.name, systemImage: k.icon).tag(k.id) }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityHint("Sets the vehicle, how closely the route is followed, and where places are found")
+                    Text(Self.kinds.first { $0.id == choice }?.note ?? "")
+                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                }
+
                 if on || points > 1 {
                     HStack(spacing: Spacing.s) {
-                        StatTile(value: String(format: "%.1f km", km), label: "So far", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
-                        StatTile(value: startTime, label: "Started", systemImage: "clock", tint: AppColors.sunset)
+                        StatTile(value: distance, label: "So far", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
+                        StatTile(value: elapsed, label: "Time", systemImage: "clock", tint: AppColors.sunset)
+                        if kind != "road" || up >= 10 {
+                            StatTile(value: climb, label: "Climbed", systemImage: "mountain.2", tint: AppColors.accent)
+                        }
                     }
                 }
 
@@ -114,14 +133,31 @@ struct RecordingView: View {
         }
     }
 
-    private var startTime: String {
+    private struct Kind { let id, name, icon, note: String }
+    private static let kinds = [
+        Kind(id: "road", name: "Road Trip", icon: "car.fill",
+             note: "By car, train, plane or on foot: the app works out how you travelled, and finds the places where you stayed."),
+        Kind(id: "hike", name: "Hike", icon: "figure.hiking",
+             note: "On foot, with detailed GPS for the trail's bends, your climb, and the summit or turnaround as a place."),
+        Kind(id: "bike", name: "Bike Ride", icon: "bicycle",
+             note: "By bicycle, with detailed GPS, your climb, and the far side of a loop as a place."),
+    ]
+    private static let recordingTitle = ["road": "Recording your journey", "hike": "Recording your hike", "bike": "Recording your ride"]
+
+    private var distance: String {
+        settings.unit == "mi" ? String(format: "%.1f mi", km * 0.621371) : String(format: "%.1f km", km)
+    }
+
+    private var climb: String {
+        settings.unit == "mi" ? "\(Int((up * 3.28084).rounded())) ft" : "\(Int(up.rounded())) m"
+    }
+
+    /// How long the recording has run (Recorder keeps local wall-clock seconds).
+    private var elapsed: String {
         guard since > 0 else { return "–" }
-        // Recorder keeps local wall-clock seconds, so show them as UTC to get the same clock time back.
-        let f = DateFormatter()
-        f.timeZone = TimeZone(identifier: "UTC")
-        f.timeStyle = .short
-        f.dateStyle = .none
-        return f.string(from: Date(timeIntervalSince1970: since))
+        let local = clock.timeIntervalSince1970 + Double(TimeZone.current.secondsFromGMT(for: clock))
+        let s = max(0, Int((on ? local : lastAt) - since))
+        return s < 3600 ? "\(s / 60) min" : String(format: "%d h %02d", s / 3600, s / 60 % 60)
     }
 
     private func refresh() {
@@ -131,12 +167,16 @@ struct RecordingView: View {
         km = s["km"] as? Double ?? 0
         since = s["since"] as? Double ?? 0
         allowed = s["allowed"] as? Bool ?? true
+        up = s["up"] as? Double ?? 0
+        kind = s["kind"] as? String ?? "road"
+        lastAt = s["last"] as? Double ?? 0
+        clock = Date()
     }
 
     private func start() async {
         problem = nil
         if !on && points > 0 { Recorder.shared.clear() }
-        let ok = await Recorder.shared.start()
+        let ok = await Recorder.shared.start(kind: choice)
         if !ok { allowed = false }
         refresh()
     }
