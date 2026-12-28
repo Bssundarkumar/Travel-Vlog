@@ -2,7 +2,8 @@
 
 Runs the bundled page (TravelMapVideo/web) in headless WebKit, the engine Safari and the iPhone app use, and calls
 its own functions: options() and placeShots() decide whether a photo shows at a place or along a journey, and plan()
-turns photos with a place and a time into the stops of a trip. In a browser the page has no Apple Maps, so plan()
+turns photos with a place and a time into the stops of a trip; fromTrack() turns a GPS recording (a road trip, a hike,
+a bike loop, a day in town) into one. In a browser the page has no Apple Maps, so plan()
 names places from the bundled town list.
 
 Needs Python 3 and Playwright with WebKit (pip install playwright, then playwright install webkit).
@@ -28,7 +29,16 @@ SETUP = """
   road.legs = [{ path: line([38.717, -9.133], [40.417, -3.703]) }, { path: line([40.417, -3.703], [41.389, 2.159]) }];
   window.town = { stops: [P(48.8606, 2.3376), P(48.8584, 2.2945), P(48.853, 2.3499)] };
   town.legs = [{ path: line([48.8606, 2.3376], [48.8584, 2.2945]) }, { path: line([48.8584, 2.2945], [48.853, 2.3499]) }];
-  const { options, placeShots, plan } = TVTest; window.plan = plan;
+  const { options, placeShots, plan, fromTrack } = TVTest; window.plan = plan; window.fromTrack = fromTrack;
+  // a recording as the app keeps it, [seconds, lat, lng, ...]: from the start, each step goes to a point at a speed in km/h,
+  // with a point every 10 seconds, then waits there a number of minutes (one point a minute, as a phone standing still)
+  window.rec = (start, steps) => { const out = []; let t = Date.UTC(2025, 6, 10, 9) / 1000, [la, ln] = start; out.push(t, la, ln);
+    for (const [to, kmh, wait = 0] of steps) { const km = Math.hypot((to[0] - la) * 111.2, (to[1] - ln) * 111.2 * Math.cos(la * Math.PI / 180)), n = Math.max(1, Math.ceil(km / (kmh / 360)));
+      for (let i = 1; i <= n; i++) { t += km / kmh * 3600 / n; out.push(t, la + (to[0] - la) * i / n, ln + (to[1] - ln) * i / n); } [la, ln] = to;
+      for (let m = 0; m < wait; m++) { t += 60; out.push(t, la, ln); } }
+    return out; };
+  window.ring = (c, km, k = 24) => Array.from({ length: k }, (_, i) => [c[0] + km / 111.2 * Math.sin(2 * Math.PI * (i + 1) / k), c[1] + km / 111.2 / Math.cos(c[0] * Math.PI / 180) * (1 - Math.cos(2 * Math.PI * (i + 1) / k))]);
+  window.shape = t => t && { n: t.stops.length, modes: t.modes };
   window.put = (trip, shots) => placeShots(shots, trip.stops, trip.legs).map(where);
   window.same = (got, want) => JSON.stringify(got) === JSON.stringify(want) ? null : `got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`;
 """
@@ -62,6 +72,26 @@ CHECKS = {
             const out = []; for (const len of [20, 45]) out.push(Math.round((await TV.load({ ...doc, len }, 'test')).dur)); return same(out, [20, 45]); })()""",
     "build from photos: photos from one spot make no trip":
         "(async () => same(await plan([P(48.8606, 2.3376, [9]), P(48.8607, 2.3377, [11])]), null))()",
+    "recording: a road trip with a coffee stop gives its two towns, by car":
+        "(async () => same(shape(await fromTrack(rec([38.717, -9.133], [[[39.5, -6.5], 95, 20], [[40.417, -3.703], 95]]))), { n: 2, modes: ['car'] }))()",
+    "recording: a road trip with a night in Madrid keeps Madrid":
+        "(async () => same(shape(await fromTrack(rec([38.717, -9.133], [[[40.417, -3.703], 95, 600], [[41.389, 2.159], 95]]))), { n: 3, modes: ['car', 'car'] }))()",
+    "recording: a loop hike gives the start, its farthest point and the finish, on foot":
+        """(async () => { const t = await fromTrack(rec([46.62, 7.9], ring([46.62, 7.9], 1.5).map(p => [p, 4])));
+            return same(shape(t), { n: 3, modes: ['walk', 'walk'] }) || (Math.abs(t.stops[1].lng - 7.9) > .03 ? null : 'the middle place is not the far side of the loop'); })()""",
+    "recording: an out-and-back hike with lunch at the top gives the top as a place":
+        "(async () => same(shape(await fromTrack(rec([46.62, 7.9], [[[46.65, 7.93], 3.5, 40], [[46.62, 7.9], 4]]))), { n: 3, modes: ['walk', 'walk'] }))()",
+    "recording: a bike loop is a bicycle ride":
+        "(async () => same(shape(await fromTrack(rec([52.37, 4.9], ring([52.37, 4.9], 5).map(p => [p, 19])))), { n: 3, modes: ['cycle', 'cycle'] }))()",
+    "recording: a day in Paris gives the sights where you stayed":
+        """(async () => same(shape(await fromTrack(rec([48.8606, 2.3376], [[[48.8584, 2.2945], 4.5, 60], [[48.853, 2.3499], 4.5, 45]]))), { n: 3, modes: ['walk', 'walk'] }))()""",
+    "recording: a drive across town is by car":
+        "(async () => same(shape(await fromTrack(rec([48.8606, 2.3376], [[[48.8584, 2.2945], 45, 30], [[48.80, 2.13], 70]])))?.modes, ['car', 'car']))()",
+    "recording: a loop that ends where it began opens as a trip that follows the trail":
+        """(async () => { const t = await fromTrack(rec([46.62, 7.9], ring([46.62, 7.9], 1.5).map(p => [p, 4]))), tl = await TV.load({ title: t.title, stops: t.stops, modes: t.modes, tracks: t.tracks }, 'test');
+            return tl.ready && tl.legs.length === 2 && tl.legs.every(l => /^4\.\d km$/.test(l.km)) ? null : `got ${JSON.stringify(tl.legs)}`; })()""",
+    "recording: standing in one spot makes no trip":
+        "(async () => same(await fromTrack(rec([48.8606, 2.3376], [[[48.8607, 2.3377], 3, 90]])), null))()",
 }
 
 

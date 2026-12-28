@@ -15,6 +15,9 @@ final class Recorder: NSObject, CLLocationManagerDelegate {
     private var count = 0
     private var km = 0.0
     private var started: Double?
+    /// On foot or on a bicycle the GPS is finer, so the line follows a trail's bends; in a car or a train it goes back to
+    /// the coarser setting, which uses less battery.
+    private var fine = false
     private var waiting: CheckedContinuation<Void, Never>?
 
     var isOn: Bool { UserDefaults.standard.bool(forKey: "recording") }
@@ -22,9 +25,8 @@ final class Recorder: NSObject, CLLocationManagerDelegate {
     override init() {
         super.init()
         manager.delegate = self
-        manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
-        manager.distanceFilter = 60           // a point every 60 m on the move; none while standing still
         manager.activityType = .otherNavigation
+        setFine(false)
         manager.pausesLocationUpdatesAutomatically = false
         manager.showsBackgroundLocationIndicator = true
         reload()
@@ -40,7 +42,7 @@ final class Recorder: NSObject, CLLocationManagerDelegate {
         if !isOn {
             try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? Data().write(to: file)
-            last = nil; count = 0; km = 0; started = Self.now()
+            last = nil; count = 0; km = 0; started = Self.now(); setFine(false)
             UserDefaults.standard.set(started, forKey: "recordingStarted")
         }
         UserDefaults.standard.set(true, forKey: "recording")
@@ -70,6 +72,13 @@ final class Recorder: NSObject, CLLocationManagerDelegate {
         }
     }
 
+    /// Fine: about 10 m accuracy and a point every 15 m. Coarse: about 100 m and a point every 60 m. None while standing still.
+    private func setFine(_ on: Bool) {
+        fine = on
+        manager.desiredAccuracy = on ? kCLLocationAccuracyNearestTenMeters : kCLLocationAccuracyHundredMeters
+        manager.distanceFilter = on ? 15 : 60
+    }
+
     private func begin() {
         manager.allowsBackgroundLocationUpdates = true
         manager.startUpdatingLocation()
@@ -94,7 +103,12 @@ final class Recorder: NSObject, CLLocationManagerDelegate {
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         Task { @MainActor in
             for loc in locations where loc.horizontalAccuracy >= 0 && loc.horizontalAccuracy < 200 {
-                if let last, loc.distance(from: last) < 40 { continue }
+                // walking or cycling (up to about 30 km/h) turns the finer GPS on; driving (over about 45 km/h) turns it off
+                if loc.speed >= 0 {
+                    if !fine && loc.speed > 0.5 && loc.speed < 8.5 { setFine(true) } else if fine && loc.speed > 12.5 { setFine(false) }
+                }
+                // on foot a point must be further from the last one than the GPS can be wrong, so standing still adds no zigzags
+                if let last, loc.distance(from: last) < (fine ? max(15, loc.horizontalAccuracy) : 40) { continue }
                 if let last { km += loc.distance(from: last) / 1000 }
                 last = loc; count += 1
                 let line = String(format: "%.0f,%.6f,%.6f\n", Self.now(loc.timestamp), loc.coordinate.latitude, loc.coordinate.longitude)

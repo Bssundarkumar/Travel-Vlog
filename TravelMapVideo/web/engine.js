@@ -158,11 +158,13 @@ gl_FragColor=vec4(o,k);}` });
     legs.forEach(l => { l.shots = (l.shots || []).map(s => { let x = mx(s.lng), y = my(s.lat), b = 1e9, d = 0; x += Math.round((l.xs[l.xs.length >> 1] - x)); for (let j = 1; j < l.xs.length; j++) { const ax = l.xs[j - 1], ay = l.ys[j - 1], ux = l.xs[j] - ax, uy = l.ys[j] - ay, L = ux * ux + uy * uy, k = L ? cl(((x - ax) * ux + (y - ay) * uy) / L) : 0, q = Math.hypot(ax + k * ux - x, ay + k * uy - y); if (q < b) { b = q; d = l.ds[j - 1] + k * Math.sqrt(L); } } return { ...s, x, y, d }; }).sort((a, b) => a.d - b.d); });
     trip.stops.forEach((s, i) => { const l = legs[Math.max(0, i - 1)], e = i ? l.xs.length - 1 : 0; stops.push({ ...s, x: legs.length ? l.xs[e] : mx(s.lng), y: legs.length ? l.ys[e] : my(s.lat) }); });
     const fit = (x0, x1, y0, y1, a, b) => Math.max((x1 - x0) * a, (y1 - y0) * b * FW / FH);
-    const near = detail(), minW = y => (near ? 2.4 : 190) / 40075 * Math.cosh(Math.PI * (1 - 2 * y)); // about 190 km across; with Apple Maps detail, close enough to see the streets of a town
-    stops.forEach((s, i) => { const n = [legs[i - 1], legs[i]].filter(Boolean).map(l => fit(l.x0, l.x1, l.y0, l.y1, 1, 1)); s.W = cl(.55 * Math.min(...n), minW(s.y), .035); });
+    // about 190 km across; with Apple Maps detail, close enough to see the streets of a town, and closer still (1 km) on foot
+    // or on a bicycle, so a hike or a ride shows the bends of its trail
+    const near = detail(), slow = l => l && (l.mode === 'walk' || l.mode === 'cycle'), minW = (y, foot) => (near ? foot ? 1 : 2.4 : 190) / 40075 * Math.cosh(Math.PI * (1 - 2 * y));
+    stops.forEach((s, i) => { const n = [legs[i - 1], legs[i]].filter(Boolean).map(l => fit(l.x0, l.x1, l.y0, l.y1, 1, 1)); s.W = cl(.55 * Math.min(...n), minW(s.y, [legs[i - 1], legs[i]].filter(Boolean).every(slow)), .035); });
     legs.forEach((l, i) => { l.W = cl(fit(l.x0, l.x1, l.y0, l.y1, 1.25, 1.5), Math.max(stops[i].W, stops[i + 1].W), .8); l.lift = l.mode === 'plane' ? .16 * l.len : 0; });
     const X0 = Math.min(...legs.map(l => l.x0)), X1 = Math.max(...legs.map(l => l.x1)), Y0 = Math.min(...legs.map(l => l.y0)), Y1 = Math.max(...legs.map(l => l.y1));
-    const oW = cl(fit(X0, X1, Y0, Y1, 1.45, 1.75), minW((Y0 + Y1) / 2) * 1.3, 1.05), all = { x: (X0 + X1) / 2, y: (Y0 + Y1) / 2, W: oW, p: .1 };
+    const oW = cl(fit(X0, X1, Y0, Y1, 1.45, 1.75), minW((Y0 + Y1) / 2, legs.every(slow)) * 1.3, 1.05), all = { x: (X0 + X1) / 2, y: (Y0 + Y1) / 2, W: oW, p: .1 };
     // timing
     const pace = trip.speed || { quick: .72, normal: 1, slow: 1.35 }[trip.pace] || 1, dur = legs.map(l => cl(2.7 + 1.05 * Math.log2(1 + l.km / 120), 3, 8.5) * pace), dw = 1.15 * pace;
     const SH = 1.9 * pace, PH = 1.55 * pace, extra = s => s.pics?.length ? .75 + PH * s.pics.length : 0;

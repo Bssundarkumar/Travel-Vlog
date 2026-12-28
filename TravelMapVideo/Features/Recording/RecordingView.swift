@@ -2,7 +2,8 @@ import SwiftUI
 import UIKit
 
 /// Record a Journey: the existing background GPS recording (Recorder), with native controls. Stopping turns the
-/// route into a trip: a place wherever you stayed 40 minutes or more, and journeys that follow the recorded line.
+/// route into a trip: a place where you started, finished and stayed a while, and journeys that follow the recorded line.
+/// Hikes, bike loops and days in town work too (see fromTrack in web/app.js).
 struct RecordingView: View {
     @Environment(TripStore.self) private var store
     @Environment(RenderEngine.self) private var engine
@@ -37,7 +38,7 @@ struct RecordingView: View {
                         .font(.title2.weight(.semibold))
                         .accessibilityAddTraits(.isHeader)
                     Text(on ? "You can lock your iPhone or use other apps. Travel Vlog keeps following your route."
-                            : "Start when you set off. Travel Vlog follows your route, also in the background, and finds the places where you stayed.")
+                            : "Start when you set off on a road trip, a hike, a bike ride or a day in town. Travel Vlog follows your route, also in the background, and finds the places where you stayed.")
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                 }
