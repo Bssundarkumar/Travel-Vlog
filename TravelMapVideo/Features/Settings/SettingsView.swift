@@ -35,7 +35,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Your photo")
                 } footer: {
-                    Text("Shown in a circle above the vehicle as it travels, in the preview and in every video you make.")
+                    Text("Optional. Turn it on for a trip on its Video step, and it rides above the vehicle in the preview and the video.")
                 }
                 .onChange(of: pickedPhoto) { _, item in
                     guard let item else { return }

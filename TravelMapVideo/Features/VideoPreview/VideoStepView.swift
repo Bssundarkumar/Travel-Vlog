@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 import UIKit
 
@@ -6,6 +7,8 @@ struct VideoStepView: View {
     @Binding var doc: TripDoc
     let tripID: UUID
     @Environment(RenderEngine.self) private var engine
+    @Environment(AppSettings.self) private var settings
+    @State private var pickedPhoto: PhotosPickerItem?
     @State private var showOptions = false
     @State private var working = false
 
@@ -48,6 +51,8 @@ struct VideoStepView: View {
             .pickerStyle(.segmented)
             Text(shapeNote).font(.footnote).foregroundStyle(.secondary)
         }
+
+        yourPhoto
 
         DisclosureGroup(isExpanded: $showOptions) {
             VStack(alignment: .leading, spacing: Spacing.m) {
@@ -94,6 +99,35 @@ struct VideoStepView: View {
                  : (engine.state.sum.isEmpty ? "Working out your route…" : engine.state.sum))
                 .font(.footnote)
                 .foregroundStyle(.secondary)
+        }
+    }
+
+    /// Optional: the traveller's own photo above the vehicle, off until they turn it on for this trip.
+    @ViewBuilder
+    private var yourPhoto: some View {
+        VStack(alignment: .leading, spacing: Spacing.xs) {
+            if settings.profilePhoto != nil {
+                Toggle("Show your photo above the vehicle", isOn: $doc.face)
+                    .font(.headline)
+                    .frame(minHeight: Spacing.touch)
+            } else {
+                PhotosPicker(selection: $pickedPhoto, matching: .images) {
+                    Label("Add your photo above the vehicle", systemImage: "person.crop.circle.badge.plus")
+                        .frame(minHeight: Spacing.touch)
+                }
+                .font(.headline)
+            }
+            Text("Optional. Change or remove the photo in Settings.").font(.footnote).foregroundStyle(.secondary)
+        }
+        .onChange(of: pickedPhoto) { _, item in
+            guard let item else { return }
+            Task {
+                defer { pickedPhoto = nil }
+                guard let data = try? await item.loadTransferable(type: Data.self),
+                      let jpeg = await Task.detached(operation: { AppSettings.profileJPEG(from: data) }).value else { return }
+                settings.profilePhoto = jpeg
+                doc.face = true
+            }
         }
     }
 

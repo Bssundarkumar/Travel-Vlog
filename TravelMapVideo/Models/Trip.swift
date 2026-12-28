@@ -27,6 +27,8 @@ struct TripDoc: Codable, Equatable {
     var style = "classic"
     var shape = "tall"
     var sample = false
+    /// Shows the traveller's photo (Settings > Your photo) above the vehicle. Off unless chosen for this trip.
+    var face = false
     var built = false
     var recorded = false
     var stops: [Stop] = [Stop(), Stop()]
@@ -48,6 +50,7 @@ struct TripDoc: Codable, Equatable {
         style = try c.decodeIfPresent(String.self, forKey: .style) ?? "classic"
         shape = try c.decodeIfPresent(String.self, forKey: .shape) ?? "tall"
         sample = try c.decodeIfPresent(Bool.self, forKey: .sample) ?? false
+        face = try c.decodeIfPresent(Bool.self, forKey: .face) ?? false
         built = try c.decodeIfPresent(Bool.self, forKey: .built) ?? false
         recorded = try c.decodeIfPresent(Bool.self, forKey: .recorded) ?? false
         stops = try c.decodeIfPresent([Stop].self, forKey: .stops) ?? [Stop(), Stop()]
