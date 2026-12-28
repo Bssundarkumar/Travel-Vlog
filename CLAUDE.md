@@ -10,4 +10,7 @@ Travel Vlog for iPhone: an Xcode project (iOS 17+, SwiftUI). Native SwiftUI scre
 - `TravelMapVideo/web/`: the renderer (`app.js` trip logic and the `window.TV` API, `engine.js` renderer, `vehicles.js`, `worker.js`, `native.js` bridge). `web/t/` holds satellite map tiles and `web/data/` holds roads, rails, places and countries. These are large generated data files; do not hand-edit them.
 - Licences for bundled libraries, fonts and map data: `TravelMapVideo/web/lib/LICENSES.txt`.
 
+Photo placement and Create from Photos have tests: `python3 tests/web_placement_test.py` (needs Playwright with WebKit). Run them after changing `options()`, `placeShots()` or `plan()` in `web/app.js`.
+Apple Maps tiles (`MapDetail.swift`) may only be fetched and kept temporarily, as a video needs them (Apple's map data terms): don't prefetch them before Make video or keep them between launches.
+
 Building needs a Mac with Xcode 15+; see README.md. Use Conventional Commits.

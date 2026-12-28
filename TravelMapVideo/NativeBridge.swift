@@ -29,14 +29,16 @@ final class NativeBridge: NSObject, WKScriptMessageHandlerWithReply {
                 onEvent?(type, body["data"])
             case "places":
                 return (try await Self.places(body["q"] as? String ?? ""), nil)
+            case "spot":
+                guard let lat = body["lat"] as? Double, let lng = body["lng"] as? Double else { return (nil, "bad request") }
+                return (await Self.spot(lat: lat, lng: lng), nil)
             case "landmark":
                 guard let name = body["name"] as? String, let lat = body["lat"] as? Double, let lng = body["lng"] as? Double else {
                     return (nil, "bad request")
                 }
                 return (await Landmark.photo(name: name, lat: lat, lng: lng), nil)
-            case "tile":
-                guard let z = body["z"] as? Int, let x = body["x"] as? Int, let y = body["y"] as? Int else { return (nil, "bad request") }
-                return (await MapDetail.tile(z: z, x: x, y: y), nil)
+            case "tiles-warm":
+                MapDetail.warm((body["keys"] as? [String]) ?? [])
             case "route":
                 guard let a = body["a"] as? [Double], let b = body["b"] as? [Double] else { return (nil, "bad request") }
                 return (await MapDetail.route(from: a, to: b, how: body["how"] as? String ?? "drive"), nil)
@@ -53,7 +55,10 @@ final class NativeBridge: NSObject, WKScriptMessageHandlerWithReply {
             case "rec-start":
                 return (await Recorder.shared.start() ? Recorder.shared.status() : nil, nil)
             case "pick":
-                return (await Picker.shared.pick(limit: body["limit"] as? Int ?? 0), nil)
+                let tell = onEvent
+                return (await Picker.shared.pick(limit: body["limit"] as? Int ?? 0) { done, total in
+                    tell?("busy", ["text": "Opening \(done) of \(total) photos"])
+                }, nil)
             case "pick-image":
                 guard let id = body["id"] as? String else { return (nil, "bad request") }
                 return (await Picker.shared.image(id: id, size: body["size"] as? Int ?? 1600), nil)
@@ -117,36 +122,57 @@ final class NativeBridge: NSObject, WKScriptMessageHandlerWithReply {
     }
 
     /// Street addresses and named places for what the person typed, from Apple Maps. Needs a connection; no location permission.
-    /// The geocoder is best at full addresses, the local search at named places, so both run and the geocoder's answers come first.
+    /// The geocoder is best at full addresses, the local search at named places, so both run; which comes first depends on the text.
     private static func places(_ query: String) async throws -> [[String: Any]] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard q.count >= 3 else { return [] }
-        async let coded: [CLPlacemark] = (try? CLGeocoder().geocodeAddressString(q)) ?? []
-        async let found: [MKMapItem] = {
+        async let coded = MapPlace.geocode(q)
+        async let found: [MapPlace] = {
             let request = MKLocalSearch.Request()
             request.naturalLanguageQuery = q
             request.resultTypes = [.address, .pointOfInterest]
-            return (try? await MKLocalSearch(request: request).start().mapItems) ?? []
+            return ((try? await MKLocalSearch(request: request).start().mapItems) ?? []).map { MapPlace($0) }
         }()
-        let marks = await coded.map { ($0.name, $0, !($0.areasOfInterest ?? []).isEmpty) }
-            + found.map { ($0.name, $0.placemark as CLPlacemark, $0.pointOfInterestCategory != nil) }
         var out: [[String: Any]] = [], seen: [CLLocation] = []
-        for (title, mark, poi) in marks {
-            guard let spot = mark.location, CLLocationCoordinate2DIsValid(spot.coordinate) else { continue }
+        // a name (Buckingham Palace) finds the famous place first; an address (10 Downing Street) the geocoder's match
+        let byAddress = q.rangeOfCharacter(from: .decimalDigits) != nil
+        for place in byAddress ? await coded + found : await found + coded {
+            let spot = place.location
+            guard CLLocationCoordinate2DIsValid(spot.coordinate) else { continue }
             if let k = seen.firstIndex(where: { $0.distance(from: spot) < 60 }) { // same spot twice: keep the first, but a named place stays one
-                if poi { out[k]["poi"] = true }
+                if place.poi { out[k]["poi"] = true }
                 continue
             }
             seen.append(spot)
-            let street = [mark.subThoroughfare, mark.thoroughfare].compactMap { $0 }.joined(separator: " ")
-            let name = title ?? (street.isEmpty ? mark.locality ?? q : street)
-            var area = [street == name ? nil : street, mark.locality].compactMap { $0 }.filter { !$0.isEmpty && $0 != name }.joined(separator: ", ")
-            if area.isEmpty { area = mark.administrativeArea ?? "" }
-            out.append(["name": name, "area": area, "country": mark.country ?? "", "cc": mark.isoCountryCode ?? "",
-                        "lat": spot.coordinate.latitude, "lng": spot.coordinate.longitude, "poi": poi])
+            let name = place.name ?? place.street ?? place.town ?? q
+            // street and town, else the wider area, each part once and without the place's own name or its country
+            var parts = [place.street, place.town].compactMap { $0 }
+            if parts.allSatisfy({ $0 == name }) { parts.append(place.region ?? "") }
+            var seenPart = Set([name, place.country ?? ""])
+            let area = parts.flatMap { $0.components(separatedBy: ", ") }.filter { !$0.isEmpty && seenPart.insert($0).inserted }.joined(separator: ", ")
+            out.append(["name": name, "area": area, "country": place.country ?? "", "cc": place.cc ?? "",
+                        "lat": spot.coordinate.latitude, "lng": spot.coordinate.longitude, "poi": place.poi])
             if out.count == 5 { break }
         }
         return out
+    }
+
+    /// What is at this spot, for naming a place inside a city: Apple Maps' name for it or the nearest sight within
+    /// 150 m (the Louvre), else the street, with the town as its area. Needs a connection; nil when Apple Maps doesn't answer.
+    private static func spot(lat: Double, lng: Double) async -> [String: Any]? {
+        let here = CLLocation(latitude: lat, longitude: lng)
+        let request = MKLocalPointsOfInterestRequest(center: here.coordinate, radius: 150)
+        var kinds: [MKPointOfInterestCategory] = [.museum, .park, .nationalPark, .beach, .theater, .stadium, .zoo, .aquarium,
+                                                  .amusementPark, .university, .library, .marina]
+        if #available(iOS 18, *) { kinds += [.landmark, .castle, .fortress, .nationalMonument] }
+        request.pointOfInterestFilter = MKPointOfInterestFilter(including: kinds) // sights, not the café on the corner
+        let sights = ((try? await MKLocalSearch(request: request).start().mapItems) ?? []).map { MapPlace($0) }
+        let sight = sights.filter { $0.name != nil }.min { $0.location.distance(from: here) < $1.location.distance(from: here) }
+        // Apple Maps' own name for the spot when it is a place (Le Louvre), not an address (Calle de Alcalá, 67)
+        let found = await MapPlace.reverse(here), named = found?.name.flatMap { $0.rangeOfCharacter(from: .decimalDigits) == nil ? $0 : nil }
+        guard let place = found ?? sight, let name = named ?? sight?.name ?? place.street ?? place.town, !name.isEmpty else { return nil }
+        let area = [place.town, place.region].compactMap { $0 }.first { $0 != name } ?? ""
+        return ["name": name, "area": area, "country": place.country ?? "", "cc": place.cc ?? ""]
     }
 
     /// The share sheet with the video: Instagram, TikTok, WhatsApp, AirDrop, Messages… whatever is on the phone.

@@ -56,10 +56,12 @@ const Engine = (() => {
   const DZ = 17, dead = new Set(), detail = () => !!window.nativeTile && navigator.onLine !== false;
   const avail = (a, X, Y) => a <= 5 ? have.has(`${a}_${X}_${Y}`) : detail() && !dead.has(`${a}_${X}_${Y}`);
   let used = false, apple = false; // whether this frame, and this trip so far, drew an Apple Maps tile, for the credits
+  // base64 to a Blob by the browser's own decoder: a JavaScript loop over a 4 MB pack held up drawing for a moment
+  const blob = (b, type) => fetch(`data:${type};base64,${b}`).then(r => r.blob());
   async function pack(key) {
-    if (+key.split('_')[0] > 5) { const [z, x, y] = key.split('_').map(Number); let b = await window.nativeTile(z, x, y).catch(() => null); if (!b) { await new Promise(r => setTimeout(r, 600)); b = await window.nativeTile(z, x, y); } if (!b) throw Error('no tile'); return new Blob([Uint8Array.from(atob(b), c => c.charCodeAt(0))], { type: 'image/jpeg' }); }
+    if (+key.split('_')[0] > 5) { const [z, x, y] = key.split('_').map(Number); let b = await window.nativeTile(z, x, y).catch(() => null); if (!b) { await new Promise(r => setTimeout(r, 600)); b = await window.nativeTile(z, x, y); } if (!b) throw Error('no tile'); return b; }
     const n = have.get(key);
-    if (!packs.has(n)) packs.set(n, fetch(`t/${n}.json`).then(r => { if (!r.ok) throw Error(r.status); return r.json(); }).then(a => new Map(a.map(([k, b]) => [k, new Blob([Uint8Array.from(atob(b), c => c.charCodeAt(0))], { type: 'image/webp' })]))).catch(e => { packs.delete(n); throw e; }));
+    if (!packs.has(n)) packs.set(n, fetch(`t/${n}.json`).then(r => { if (!r.ok) throw Error(r.status); return r.json(); }).then(async a => new Map(await Promise.all(a.map(async ([k, b]) => [k, await blob(b, 'image/webp')])))).catch(e => { packs.delete(n); throw e; }));
     return (await packs.get(n)).get(key);
   }
   function tile(key) {
@@ -371,6 +373,9 @@ gl_FragColor=vec4(o,k);}` });
       await Promise.race([Promise.all(wait), new Promise(r => setTimeout(r, 1000))]); if (n) await new Promise(r => setTimeout(r, 120));
     }
   }
+  // Every Apple Maps tile the whole video will need, in the order it needs them, so the app can fetch them ahead of
+  // the drawing instead of the export stopping to wait for each one.
+  function plan(tl, w) { const keys = new Set(); if (!detail() || !have) return []; for (let t = 0; t < tl.dur && keys.size < 900; t += .1) { const { cam: c } = state(tl, t); if (globeA(c) < 1) for (const l of needed(c, w)) if (l.k > 5) keys.add(l.key); } return [...keys]; }
   async function warm(tl, t, w, span = 3) { await ready; for (let s = 0; s <= span; s += 1) if (t + s < tl.dur) { const { cam: c, p } = state(tl, t + s); soon(tl, p, t + s).forEach(p => p.get() || p.load()); if (c.globe && c.W > .04) GK.forEach(tile); if (globeA(c) < 1) needed(c, w).sort((a, b) => b.k - a.k).slice(0, 24).forEach(l => tile(l.key)); } }
-  const api = { get FW() { return FW; }, get FH() { return FH; }, SHAPES: Object.keys(SHAPES), shape, size, build, draw, avatar, settle, warm, ready, dist, pick, unproject, STYLES: Object.keys(STYLES), onload: null, onlost: null, get lost() { return lost; } }; return api;
+  const api = { get FW() { return FW; }, get FH() { return FH; }, SHAPES: Object.keys(SHAPES), shape, size, build, draw, avatar, settle, warm, plan, ready, dist, pick, unproject, STYLES: Object.keys(STYLES), onload: null, onlost: null, get lost() { return lost; } }; return api;
 })();

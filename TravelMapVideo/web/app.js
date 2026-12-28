@@ -42,6 +42,8 @@ const hot = window.claude?.hot;
 function boot(d) { let t = d?.trip; if (!valid(t)) try { t = JSON.parse(localStorage.getItem(KEY)); } catch {} trip = valid(t) ? clean(t) : sample(); fields(); list(); changed(true); loadPhotos(); }
 hot?.snapshot?.(() => ({ trip }));
 const store = () => { if (!host) try { localStorage.setItem(KEY, JSON.stringify(trip)); } catch {} ping(); }; // the app saves trips itself
+// The same place in the trip as it is now: while photos were being read, an edit from the app may have replaced the trip.
+const current = s => trip.stops.includes(s) ? s : trip.stops.find(q => placed(q) && q.lat === s.lat && q.lng === s.lng && q.name === s.name);
 const placed = s => Number.isFinite(s.lat) && Number.isFinite(s.lng), isVia = i => i > 0 && i < trip.stops.length - 1 && trip.stops[i].via;
 const where = s => [...new Set([s.area, s.country])].filter(x => x && !(x === s.name || (x === s.area && x.includes(s.name)))).join(', ');
 const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -66,23 +68,26 @@ function hints() {
 
 /* ---------- photos: kept in this browser only ---------- */
 const pics = new Map(); let photoFor = -1;
-const db = new Promise(y => { try { const q = indexedDB.open('travel-map-video', 1); q.onupgradeneeded = () => q.result.createObjectStore('photos'); q.onsuccess = () => y(q.result); q.onerror = q.onblocked = () => y(null); } catch { y(null); } });
-const idb = (mode, f) => db.then(d => d && new Promise(y => { try { const q = f(d.transaction('photos', mode).objectStore('photos')); q.onsuccess = () => y(q.result); q.onerror = () => y(null); } catch { y(null); } }));
+// "photos" holds each picture (at most 1200 px), "thumbs" its 112 px square preview, so opening a trip doesn't decode every picture
+const db = new Promise(y => { try { const q = indexedDB.open('travel-map-video', 2); q.onupgradeneeded = () => { for (const n of ['photos', 'thumbs']) if (!q.result.objectStoreNames.contains(n)) q.result.createObjectStore(n); }; q.onsuccess = () => y(q.result); q.onerror = q.onblocked = () => y(null); } catch { y(null); } });
+const idb = (mode, f, name = 'photos') => db.then(d => d && new Promise(y => { try { const q = f(d.transaction(name, mode).objectStore(name)); q.onsuccess = () => y(q.result); q.onerror = () => y(null); } catch { y(null); } }));
+const forget = id => { idb('readwrite', o => o.delete(id)); idb('readwrite', o => o.delete(id), 'thumbs'); };
 async function picture(blob) { if (blob?.load) blob = blob.blob ||= await blob.load(); const u = URL.createObjectURL(blob), im = new Image(); im.src = u; try { await im.decode(); } finally { URL.revokeObjectURL(u); } const k = Math.min(1, 1200 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.naturalWidth * k)); c.height = Math.max(1, Math.round(im.naturalHeight * k)); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); return c; }
 const each = async (list, n, f) => { let i = 0; await Promise.all(Array.from({ length: Math.min(n, list.length) }, async () => { while (i < list.length) { const k = i++; await f(list[k], k); } })); }; // a few at a time, so big batches don't stall
 const inUse = []; // decoded photos, oldest first
-function hold(id, blob, c) {
-  const k = 112 / Math.min(c.width, c.height), t = document.createElement('canvas'); t.width = t.height = 112; t.getContext('2d').drawImage(c, (112 - c.width * k) / 2, (112 - c.height * k) / 2, c.width * k, c.height * k);
-  const p = { url: t.toDataURL('image/jpeg', .8), im: null, wait: null, get: () => p.im, load: () => p.im ? Promise.resolve() : p.wait ||= picture(blob).then(c => { p.im = c; inUse.push(p); while (inUse.length > 6) { const o = inUse.shift(); o.im.width = o.im.height = 0; o.im = null; } paint(); }).catch(() => {}).finally(() => p.wait = null) };
-  p.thumb = t; p.credit = trip.credits?.[id]; c.width = 0; pics.set(id, p);
+function hold(id, blob, c, url) { // c: the decoded picture, or with url its stored preview
+  let t = c; if (!url) { const k = 112 / Math.min(c.width, c.height); t = document.createElement('canvas'); t.width = t.height = 112; t.getContext('2d').drawImage(c, (112 - c.width * k) / 2, (112 - c.height * k) / 2, c.width * k, c.height * k); url = t.toDataURL('image/jpeg', .8); idb('readwrite', o => o.put(url, id), 'thumbs'); c.width = 0; }
+  const p = { url, im: null, wait: null, get: () => p.im, load: () => p.im ? Promise.resolve() : p.wait ||= picture(blob).then(c => { p.im = c; inUse.push(p); while (inUse.length > 6) { const o = inUse.shift(); o.im.width = o.im.height = 0; o.im = null; } paint(); }).catch(() => {}).finally(() => p.wait = null) };
+  p.thumb = t; p.credit = trip.credits?.[id]; pics.set(id, p);
 }
-async function loadPhotos() { const ids = new Set([...trip.stops.flatMap(s => s.photos || []), ...trip.shots.map(s => s.id)]); if (ids.size) { await Promise.all([...ids].filter(i => !pics.has(i)).map(async id => { const b = await idb('readonly', o => o.get(id)); if (b) try { hold(id, b, await picture(b)); } catch {} })); trip.stops.forEach(s => { if (s.photos) s.photos = s.photos.filter(i => pics.has(i)); }); trip.shots = trip.shots.filter(s => pics.has(s.id)); list(); changed(); }
+// A few photos at a time, from their stored previews: opening a trip used to decode every full picture at once.
+async function loadPhotos() { const ids = new Set([...trip.stops.flatMap(s => s.photos || []), ...trip.shots.map(s => s.id)]); if (ids.size) { await each([...ids].filter(i => !pics.has(i)), 4, async id => { const [b, u] = await Promise.all([idb('readonly', o => o.get(id)), idb('readonly', o => o.get(id), 'thumbs')]); if (b) try { if (typeof u === 'string') { const im = new Image(); im.src = u; await im.decode(); hold(id, b, im, u); } else hold(id, b, await picture(b)); } catch {} }); trip.stops.forEach(s => { if (s.photos) s.photos = s.photos.filter(i => pics.has(i)); }); trip.shots = trip.shots.filter(s => pics.has(s.id)); list(); changed(); }
   if (host) return; // the app keeps many trips; it removes unused photos itself (TV.purge)
-  const keys = await idb('readonly', o => o.getAllKeys()); for (const k of keys || []) if (!ids.has(k) && !pics.has(k)) idb('readwrite', o => o.delete(k)); }
-$('files').onchange = async e => { const fs = [...e.target.files], s = trip.stops[photoFor]; e.target.value = ''; if (!s || !fs.length) return; const room = MAX - (s.photos?.length || 0); let bad = 0;
+  const keys = await idb('readonly', o => o.getAllKeys()); for (const k of keys || []) if (!ids.has(k) && !pics.has(k)) forget(k); }
+$('files').onchange = async e => { const fs = [...e.target.files]; let s = trip.stops[photoFor]; e.target.value = ''; if (!s || !fs.length) return; const room = MAX - (s.photos?.length || 0); let bad = 0;
   const add = $('f' + trip.stops.indexOf(s)), ids = []; let done = 0; if (add) add.textContent = `Adding 0 of ${Math.min(room, fs.length)}`;
   await each(fs.slice(0, room), 3, async (f, i) => { try { const c = await picture(f), id = crypto.randomUUID?.() || Date.now() + '-' + Math.random(), b = await new Promise(y => c.toBlob(y, 'image/jpeg', .9)); if (!b) throw Error('encode'); hold(id, b, c); idb('readwrite', o => o.put(b, id)); ids[i] = id; const at = (await gps(f).catch(() => null))?.at; if (at) trip.times = { ...trip.times, [id]: at }; } catch { bad++; } if (add) add.textContent = `Adding ${++done} of ${Math.min(room, fs.length)}`; });
-  if (ids.some(Boolean)) { s.photos = [...(s.photos || []), ...ids.filter(Boolean)]; trip.sample = false; }
+  const here = current(s); if (here && ids.some(Boolean)) { here.photos = [...(here.photos || []), ...ids.filter(Boolean)].slice(0, MAX); trip.sample = false; } s = here || s;
   list(); changed().then(() => { const i = trip.stops.indexOf(s), n = tl?.stops.findIndex(q => q.name === s.name && q.lat === s.lat && q.pics.length), p = n >= 0 && tl.ph.find(p => p.type === 'stop' && p.i === n); if (p) { pause(); now = Math.min(p.b - .9, p.a + 1.4); play.used = 1; paint(); } });
   note(bad ? 'That picture couldn\'t be opened. Try a JPEG or PNG.' : fs.length > room ? 'Each place holds up to 5 photos.' : ''); };
 
@@ -111,16 +116,19 @@ function tiff(v) {
   return 'lat' in out || out.at ? out : null;
 }
 // Every spot a photo could belong to, with a cost: in town, along a journey, or a day trip from a stop.
+// "In town" and "near the end of a journey" shrink with short journeys (at most 12 and 15 km), so on a trip inside one
+// town a photo taken on the way shows on that journey instead of at the first place.
 function options(s, stops, legs) {
   const o = [], cos = Math.cos(s.lat * Math.PI / 180); let far = 1e9;
-  stops.forEach((q, i) => { const d = KM(s.lng, s.lat, q.lng, q.lat); far = Math.min(far, d); if (d <= 150) o.push({ stop: i, n: 2 * i, c: (d <= 12 ? 0 : 8) + d / 10 }); });
-  legs.forEach((l, i) => { const p = l.path; let run = 0, dl = 1e9, into = 0; for (let j = 2; j < p.length; j += 2) { const X = s.lng + Math.round((p[j] - s.lng) / 360) * 360, ax = (p[j - 2] - X) * cos, ay = p[j - 1] - s.lat, ux = (p[j] - p[j - 2]) * cos, uy = p[j + 1] - p[j - 1], L = ux * ux + uy * uy, k = L ? Math.max(0, Math.min(1, -(ax * ux + ay * uy) / L)) : 0, d = Math.hypot(ax + k * ux, ay + k * uy) * 111.2, len = KM(p[j - 2], p[j - 1], p[j], p[j + 1]); if (d < dl) { dl = d; into = run + k * len; } run += len; }
-    far = Math.min(far, dl); if (dl <= 75) { if (into > 15 && into < run - 15) o.push({ leg: i, into, n: 2 * i + 1, c: 2 + dl / 10 }); else o.push({ stop: into <= 15 ? i : i + 1, n: 2 * (into <= 15 ? i : i + 1), c: 7 + dl / 10 }); } });
+  const on = legs.map(l => { const p = l.path; let run = 0, dl = 1e9, into = 0; for (let j = 2; j < p.length; j += 2) { const X = s.lng + Math.round((p[j] - s.lng) / 360) * 360, ax = (p[j - 2] - X) * cos, ay = p[j - 1] - s.lat, ux = (p[j] - p[j - 2]) * cos, uy = p[j + 1] - p[j - 1], L = ux * ux + uy * uy, k = L ? Math.max(0, Math.min(1, -(ax * ux + ay * uy) / L)) : 0, d = Math.hypot(ax + k * ux, ay + k * uy) * 111.2, len = KM(p[j - 2], p[j - 1], p[j], p[j + 1]); if (d < dl) { dl = d; into = run + k * len; } run += len; } return { dl, into, run }; });
+  stops.forEach((q, i) => { const d = KM(s.lng, s.lat, q.lng, q.lat), town = Math.min(12, .3 * Math.min(...[on[i - 1], on[i]].filter(Boolean).map(l => l.run), 40)); far = Math.min(far, d); if (d <= 150) o.push({ stop: i, n: 2 * i, c: (d <= town ? 0 : 8) + d / 10 }); });
+  on.forEach(({ dl, into, run }, i) => { const edge = Math.min(15, .2 * run);
+    far = Math.min(far, dl); if (dl <= 75) { if (into > edge && into < run - edge) o.push({ leg: i, into, n: 2 * i + 1, c: 2 + dl / 10 }); else o.push({ stop: into <= edge ? i : i + 1, n: 2 * (into <= edge ? i : i + 1), c: 7 + dl / 10 }); } });
   return o.length ? o : [{ why: `Taken ${Math.round(far).toLocaleString('en-US')} km from your route` }];
 }
 // Photos with a time are placed together, so their order follows the trip: a road driven both ways gets the right pass.
 function placeShots(shots, stops, legs) {
-  const res = shots.map(s => placed(s) ? options(s, stops, legs) : [{ why: 'No location saved in this photo' }]), best = res.map(o => o.reduce((a, b) => (b.c ?? 0) < (a.c ?? 0) - .15 ? b : a));
+  const res = shots.map(s => placed(s) ? options(s, stops, legs) : [{ why: 'No location saved in this photo' }]), best = res.map(o => o.reduce((a, b) => (b.c ?? 0) < (a.c ?? 0) - .02 ? b : a));
   const T = shots.map((s, i) => i).filter(i => shots[i].at && !res[i][0].why).sort((a, b) => shots[a].at - shots[b].at); let prev = null; const back = [];
   T.forEach((i, k) => { const cur = res[i].map(o => { let m = 0, f = -1; if (prev) { m = 1e9; prev.forEach((q, j) => { const v = q.v + (o.n < q.o.n ? 5 : 0) + (o.leg !== undefined && o.leg === q.o.leg && o.into < q.o.into - 20 ? 5 : 0); if (v < m - 1e-9) { m = v; f = j; } }); } return { o, v: m + o.c, f }; }); back.push(cur); prev = cur; });
   if (T.length) { let j = 0; back.at(-1).forEach((q, i) => { if (q.v < back.at(-1)[j].v - 1e-9) j = i; }); for (let k = T.length - 1; k >= 0; k--) { best[T[k]] = back[k][j].o; j = back[k][j].f; } }
@@ -128,16 +136,22 @@ function placeShots(shots, stops, legs) {
 }
 /* ---------- a whole trip from a pile of photos ---------- */
 const reads = async (files, tick) => { const out = []; let n = 0; for (let i = 0; i < files.length; i += 6) { out.push(...await Promise.all(files.slice(i, i + 6).map(async f => ({ f, ...await gps(f).catch(() => null) })))); tick(n = Math.min(files.length, i + 6)); } return out; };
+// How far apart two places must be scales with the whole trip: towns 25 km apart on a road trip, sights a few hundred
+// metres apart on a day in one city (R is about an eighth of the area the photos cover).
 async function plan(ph) { // ph: photos with place and time, oldest first
-  let C = []; const add = p => { const c = C.at(-1); if (c && KM(c.lng, c.lat, p.lng, p.lat) < 25) { c.p.push(p); const n = c.p.length; c.lat += (p.lat - c.lat) / n; c.lng += (p.lng - c.lng) / n; } else C.push({ lat: p.lat, lng: p.lng, p: [p] }); }; ph.forEach(add);
+  const lats = ph.map(p => p.lat), lngs = ph.map(p => p.lng), ext = KM(Math.min(...lngs), Math.min(...lats), Math.max(...lngs), Math.max(...lats));
+  const R = Math.max(.35, Math.min(25, ext / 8)), local = R < 25, k = R / 25;
+  let C = []; const add = p => { const c = C.at(-1); if (c && KM(c.lng, c.lat, p.lng, p.lat) < R) { c.p.push(p); const n = c.p.length; c.lat += (p.lat - c.lat) / n; c.lng += (p.lng - c.lng) / n; } else C.push({ lat: p.lat, lng: p.lng, p: [p] }); }; ph.forEach(add);
   const D = (a, b) => KM(a.lng, a.lat, b.lng, b.lat);
-  for (let i = 1; i < C.length - 1; i++) if (D(C[i - 1], C[i + 1]) < 25 && D(C[i], C[i - 1]) < 80) { C[i - 1].p.push(...C[i + 1].p); C.splice(i, 2); i = Math.max(0, i - 2); } // out and back the same way: a day trip
-  for (let i = C.length - 2; i > 0; i--) if (C[i].p.length < 3 && D(C[i - 1], C[i]) + D(C[i], C[i + 1]) < 1.12 * D(C[i - 1], C[i + 1]) && C[i].p.at(-1).at - C[i].p[0].at < 36e5 * 3) C.splice(i, 1); // a pause on the way
+  for (let i = 1; i < C.length - 1; i++) if (D(C[i - 1], C[i + 1]) < R && D(C[i], C[i - 1]) < 80 * k) { C[i - 1].p.push(...C[i + 1].p); C.splice(i, 2); i = Math.max(0, i - 2); } // out and back the same way: a day trip
+  for (let i = C.length - 2; i > 0; i--) if (C[i].p.length < 3 && D(C[i - 1], C[i]) + D(C[i], C[i + 1]) < 1.12 * D(C[i - 1], C[i + 1]) && C[i].p.at(-1).at - C[i].p[0].at < (local ? 9e5 : 36e5 * 3)) C.splice(i, 1); // a pause on the way (in a city, under 15 minutes)
   while (C.length > 12) { let k = 1; for (let i = 1; i < C.length - 1; i++) if (C[i].p.length < C[k].p.length) k = i; C.splice(k, 1); }
-  const S = []; for (const c of C) { const t = await ask({ spot: { lat: c.lat, lng: c.lng } }) || { name: 'My place', area: '', cc: '', country: '', lat: c.lat, lng: c.lng }, last = S.at(-1); if (last && last.s.name === t.name && last.s.cc === t.cc) last.c.p.push(...c.p); else S.push({ s: t, c }); }
+  // In one city the bundled towns would name every place the same, so Apple Maps names the sight or street, and the pin stays where the photos were taken.
+  const name = async c => { const at = { lat: c.lat, lng: c.lng }; if (local && window.nativeSpot) { const t = await window.nativeSpot(at).catch(() => null); if (t?.name) return { ...t, ...at }; } const t = await ask({ spot: at }).catch(() => null); return t ? (local ? { ...t, ...at } : t) : { name: 'My place', area: '', cc: '', country: '', ...at }; };
+  const S = []; for (const c of C) { const t = await name(c), last = S.at(-1); if (last && last.s.name === t.name && last.s.cc === t.cc && (!local || D(last.c, c) < 2 * R)) last.c.p.push(...c.p); else S.push({ s: t, c }); }
   if (S.length < 2) return null;
   // vehicles are guesses; a huge road detour means water in between
-  const modes = []; for (let i = 1; i < S.length; i++) { const a = S[i - 1], b = S[i], d = D(a.s, b.s), h = Math.max(.2, (b.c.p[0].at - a.c.p.at(-1).at) / 36e5); let m = d > 700 || d > 120 && d / h > 140 ? 'plane' : 'car'; if (m === 'car') { const r = await routed(a.s, b.s, 'car'); if (r.note || r.km > d * 1.9 + 20) m = d > 300 ? 'plane' : (await routed(a.s, b.s, 'ship')).note ? 'car' : 'ship'; } modes.push(m); }
+  const modes = []; for (let i = 1; i < S.length; i++) { const a = S[i - 1], b = S[i], d = D(a.s, b.s), h = Math.max(.2, (b.c.p[0].at - a.c.p.at(-1).at) / 36e5); let m = d > 700 || d > 120 && d / h > 140 ? 'plane' : d < 4 && d / h < 7 ? 'walk' : 'car'; if (m === 'car') { const r = await routed(a.s, b.s, 'car'); if (r.note || r.km > d * 1.9 + 20) m = d > 300 ? 'plane' : (await routed(a.s, b.s, 'ship')).note ? 'car' : 'ship'; } modes.push(m); }
   const d0 = new Date(ph[0].at), land = [...new Set(S.map(x => x.s.country).filter(Boolean))], when = d0.toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
   return { stops: S.map(x => ({ ...x.s, at: x.c.p[0].at, via: false, photos: [] })), modes, title: (land.length && land.length < 3 ? land.join(' and ') + ', ' : '') + when };
 }
@@ -207,16 +221,16 @@ function choose(i, p) { closeSug(); qn++; trip.stops[i] = { ...p, via: trip.stop
 // Skipped when the place already has photos of yours; remove it like any other photo.
 async function landmark(s) {
   if (!window.nativeLandmark || s.photos?.length) return;
-  let r; try { r = await window.nativeLandmark(s); } catch { return; } if (!r?.data || !trip.stops.includes(s) || s.photos?.length) return;
-  try { const bytes = Uint8Array.from(atob(r.data), ch => ch.charCodeAt(0)), c = await picture(new Blob([bytes], { type: 'image/jpeg' })), id = crypto.randomUUID?.() || Date.now() + '-' + Math.random(), b = await new Promise(y => c.toBlob(y, 'image/jpeg', .9)); if (!b) return;
+  let r; try { r = await window.nativeLandmark(s); } catch { return; } s = r?.data && current(s); if (!s || s.photos?.length) return;
+  try { const c = await picture(await (await fetch('data:image/jpeg;base64,' + r.data)).blob()), id = crypto.randomUUID?.() || Date.now() + '-' + Math.random(), b = await new Promise(y => c.toBlob(y, 'image/jpeg', .9)); if (!b) return;
     trip.credits = { ...trip.credits, [id]: r.credit }; hold(id, b, c); idb('readwrite', o => o.put(b, id)); s.photos = [id]; list(); changed(); note(`Added a photo of ${s.name} from Wikipedia. Remove it if you like.`); } catch {}
 }
 // A street-level picture of a place from Apple Look Around, added to its photos when asked. Look Around covers
 // only some cities; the answer says why nothing was added.
 async function streetView(s) {
   if (!window.nativeLookAround) return 'Street view needs the iPhone app.'; if ((s.photos?.length || 0) >= MAX) return `${s.name} already has ${MAX} photos.`;
-  let r; try { r = await window.nativeLookAround(s); } catch { return 'Street view didn\'t load. Check your connection.'; } if (!r?.data) return `There is no street view at ${s.name}.`; if (!trip.stops.includes(s) || (s.photos?.length || 0) >= MAX) return '';
-  const bytes = Uint8Array.from(atob(r.data), ch => ch.charCodeAt(0)), c = await picture(new Blob([bytes], { type: 'image/jpeg' })), id = crypto.randomUUID?.() || Date.now() + '-' + Math.random(), b = await new Promise(y => c.toBlob(y, 'image/jpeg', .9)); if (!b) return 'Street view didn\'t load.';
+  let r; try { r = await window.nativeLookAround(s); } catch { return 'Street view didn\'t load. Check your connection.'; } if (!r?.data) return `There is no street view at ${s.name}.`; s = current(s); if (!s || (s.photos?.length || 0) >= MAX) return '';
+  const c = await picture(await (await fetch('data:image/jpeg;base64,' + r.data)).blob()), id = crypto.randomUUID?.() || Date.now() + '-' + Math.random(), b = await new Promise(y => c.toBlob(y, 'image/jpeg', .9)); if (!b) return 'Street view didn\'t load.';
   trip.credits = { ...trip.credits, [id]: r.credit }; hold(id, b, c); await idb('readwrite', o => o.put(b, id)); s.photos = [...(s.photos || []), id]; list(); changed(); return '';
 }
 const L = $('list');
@@ -352,6 +366,7 @@ const CODECS = ['avc1.640028', 'avc1.4d0028', 'avc1.42e028', 'avc1.640032', 'avc
 // Every setting this device says it supports, best first. "Supported" is not a promise: an encoder can accept
 // frames and then never answer (the iOS Simulator does this with the High profile), so make() moves on when one stalls.
 async function picks() { const ok = []; if (!window.VideoEncoder) return ok; for (const [w, h, rate] of { tall: [[1080, 1920, 11e6], [720, 1280, 6e6]], square: [[1080, 1080, 8e6], [720, 720, 4e6]], wide: [[1920, 1080, 11e6], [1280, 720, 6e6]] }[trip.shape || 'tall']) for (const codec of CODECS) { const c = { codec, width: w, height: h, bitrate: rate, framerate: FPS, avc: { format: 'avc' } }; try { if ((await VideoEncoder.isConfigSupported(c)).supported) ok.push(c); } catch {} } return ok; }
+const CODEC = 'travel-map-video:codec'; // the encoder setting that last worked here, tried first next time
 const STALL = 6000; // ms an encoder may sit on a full queue, or on flush, before we try the next setting
 async function make() {
   if (!tl || locked) return; pause(); say(''); locked = true; stop = false; const T = tl; let lock, enc; const relock = () => { if (locked && !file && document.visibilityState === 'visible') navigator.wakeLock?.request('screen').then(l => lock = l).catch(() => {}); }; document.addEventListener('visibilitychange', relock);
@@ -359,6 +374,8 @@ async function make() {
   try { lock = await navigator.wakeLock?.request('screen'); } catch {}
   try {
     const confs = await picks(); if (!confs.length) throw Error('codec');
+    // Each setting that stalls costs 6 s, so the one that worked last time goes first (the largest size still wins).
+    let known = null; try { known = localStorage.getItem(CODEC); } catch {} confs.sort((a, b) => b.width * b.height - a.width * a.height || (b.codec === known) - (a.codec === known));
     await Promise.race([Promise.all([500, 600, 700].map(w => document.fonts.load(`${w} 40px "Barlow Condensed"`))), new Promise(r => setTimeout(r, 4000))]).catch(() => {});
     let conf;
     for (const c of confs) {
@@ -366,12 +383,13 @@ async function make() {
       catch (e) { if (e.message !== 'stall') throw e; console.warn('encoder stalled, trying the next setting', c); try { if (enc.state !== 'closed') enc.close(); } catch {} $('pct').textContent = '0%'; $('prog').style.setProperty('--p', '0%'); emit('progress', { p: 0, stage: 'Trying another video setting' }); }
     }
     if (!conf) throw Error('codec');
+    try { localStorage.setItem(CODEC, conf.codec); } catch {}
     finish(T);
     if (conf.width < Engine.FW) say(`This device can only make the smaller size, ${conf.width} × ${conf.height}.`);
   } catch (e) {
     if (e.message !== 'stopped') { console.error(e); say(e.message === 'codec' ? 'This iPhone can\'t make the video. Update to the latest iOS and try again.' : e.message === 'lost' ? 'The phone paused the drawing. Keep this page open and on screen, then try again.' : e.message === 'map' ? 'Part of the map didn\'t load. Check your connection and try again.' : 'The video stopped before it was finished. Close other apps or tabs and try again.'); }
     back();
-  } finally { document.removeEventListener('visibilitychange', relock); try { if (enc && enc.state !== 'closed') enc.close(); } catch {} lock?.release?.().catch(() => {}); $('busy').hidden = true; $('stage').textContent = 'Drawing your video. Keep this screen open.'; }
+  } finally { window.nativeTilesWarm?.([]); document.removeEventListener('visibilitychange', relock); try { if (enc && enc.state !== 'closed') enc.close(); } catch {} lock?.release?.().catch(() => {}); $('busy').hidden = true; $('stage').textContent = 'Drawing your video. Keep this screen open.'; }
 }
 // Draws and encodes the whole video with one encoder setting. Throws Error('stall') when the encoder stops answering.
 async function draw(T, conf, keep) {
@@ -380,6 +398,7 @@ async function draw(T, conf, keep) {
   const onData = (d, pos) => { if (pos === size) { out.push(d.slice()); size += d.length; return; } let at = 0; for (const c of out) { const a = Math.max(pos, at), b = Math.min(pos + d.length, at + c.length); if (a < b) c.set(d.subarray(a - pos, b - pos), a - at); at += c.length; } if (pos + d.length > size) { out.push(d.slice(size - pos)); size = pos + d.length; } };
   const mux = new Mp4Muxer.Muxer({ target: new Mp4Muxer.StreamTarget({ onData }), video: { codec: 'avc', width: conf.width, height: conf.height, frameRate: FPS }, fastStart: 'in-memory' });
   const enc = new VideoEncoder({ output: (c, m) => mux.addVideoChunk(c, m), error: e => fail = e }); keep(enc); enc.configure(conf); Engine.size(cv, conf.width);
+  window.nativeTilesWarm?.(Engine.plan(T, conf.width)); // close-up map tiles are fetched ahead, while the first frames are drawn
   const N = Math.round(T.dur * FPS), t0 = performance.now();
   for (let i = 0; i < N; i++) {
     if (stop) throw Error('stopped'); if (fail) throw fail; const t = i / FPS;
@@ -449,9 +468,11 @@ window.TV = {
   avatar(url) { Engine.avatar(typeof url === 'string' && url.startsWith('data:image/') ? url : null); return true; }, // the traveller's photo over the vehicle, or null for none
   journeyList() { return tl ? summary(tl) : ''; },
   undo() { const b = $('toast').lastElementChild; if (!$('toast').hidden && !b.hidden) b.click(); return true; },
-  async purge(keep) { if (locked) return 0; try { localStorage.removeItem(KEY); } catch {} const k = new Set([...(keep || []), ...trip.stops.flatMap(s => s.photos || []), ...trip.shots.map(s => s.id)]); const keys = await idb('readonly', o => o.getAllKeys()); let n = 0; for (const id of keys || []) if (!k.has(id)) { idb('readwrite', o => o.delete(id)); pics.delete(id); n++; } return n; },
+  async purge(keep) { if (locked) return 0; try { localStorage.removeItem(KEY); } catch {} const k = new Set([...(keep || []), ...trip.stops.flatMap(s => s.photos || []), ...trip.shots.map(s => s.id)]); const keys = await idb('readonly', o => o.getAllKeys()); let n = 0; for (const id of keys || []) if (!k.has(id)) { forget(id); pics.delete(id); n++; }
+    for (const id of await idb('readonly', o => o.getAllKeys(), 'thumbs') || []) if (!k.has(id)) idb('readwrite', o => o.delete(id), 'thumbs'); return n; },
   legacy() { try { const t = JSON.parse(legacyText); return valid(t) && !t.sample ? clean(t) : null; } catch { return null; } }
 };
+window.TVTest = { options, placeShots, plan }; // for tests/web_placement_test.py
 if (hot?.ready) hot.ready(boot); else boot(hot?.data);
 emit('ready', { version: window.TV.version });
 }

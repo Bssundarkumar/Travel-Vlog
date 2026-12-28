@@ -7,8 +7,8 @@ import UIKit
 enum MapDetail {
     static let size = 512 // pixels per tile
     private static let gate = Gate(6) // snapshots at once
-    private static let memory: NSCache<NSString, NSString> = {
-        let c = NSCache<NSString, NSString>()
+    private static let memory: NSCache<NSString, NSData> = {
+        let c = NSCache<NSString, NSData>()
         c.totalCostLimit = 48 << 20
         return c
     }()
@@ -18,41 +18,66 @@ enum MapDetail {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }()
+    private static let inFlight = InFlight()
+    @MainActor private static var warming: Task<Void, Never>?
 
-    /// The Web Mercator tile z/x/y (the same scheme as the bundled tiles) as a base64 JPEG, or nil.
-    static func tile(z: Int, x: Int, y: Int) async -> String? {
+    /// The Web Mercator tile z/x/y (the same scheme as the bundled tiles) as JPEG data, or nil. The page reads it as a
+    /// plain file, travelmap://localhost/tile/z/x/y.jpg (see BundledFiles). A tile being fetched is fetched once.
+    static func tile(z: Int, x: Int, y: Int) async -> Data? {
         guard (6...18).contains(z), x >= 0, y >= 0, x < 1 << z, y < 1 << z else { return nil }
-        let key = "\(z)_\(x)_\(y)", file = folder.appendingPathComponent(key + ".jpg")
-        if let hit = memory.object(forKey: key as NSString) { return hit as String }
-        if let data = try? Data(contentsOf: file) { return keep(data, key) }
-        await gate.enter()
-        defer { Task { await gate.leave() } }
-        guard let data = await snapshot(z: z, x: x, y: y) else { return nil }
-        try? data.write(to: file)
-        return keep(data, key)
+        let key = "\(z)_\(x)_\(y)"
+        if let hit = memory.object(forKey: key as NSString) { return hit as Data }
+        return await inFlight.run(key) {
+            let file = folder.appendingPathComponent(key + ".jpg")
+            if let data = try? Data(contentsOf: file) { return keep(data, key) }
+            await gate.enter()
+            defer { Task { await gate.leave() } }
+            guard let data = await snapshot(z: z, x: x, y: y) else { return nil }
+            try? data.write(to: file)
+            return keep(data, key)
+        }
     }
 
-    private static func keep(_ data: Data, _ key: String) -> String {
-        let text = data.base64EncodedString()
-        memory.setObject(text as NSString, forKey: key as NSString, cost: text.utf8.count)
-        return text
+    /// Fetches these tiles ("z_x_y", in the order they will be drawn) ahead of a video export, a few at a time, so
+    /// the drawing rarely has to wait for one. A new list replaces the one being fetched; an empty list stops.
+    /// Only while a video is being made: Apple's terms allow map data to be fetched and kept only temporarily, as
+    /// the use needs it, so nothing is fetched before Make video is tapped and nothing is kept after the app quits.
+    @MainActor static func warm(_ keys: [String]) {
+        warming?.cancel()
+        let tiles = keys.prefix(900).compactMap { k -> (Int, Int, Int)? in
+            let n = k.split(separator: "_").compactMap { Int($0) }
+            return n.count == 3 ? (n[0], n[1], n[2]) : nil
+        }
+        guard !tiles.isEmpty else { warming = nil; return }
+        warming = Task.detached(priority: .utility) {
+            // four at a time, so the tiles the drawing asks for itself still find a free snapshot slot
+            await withTaskGroup(of: Void.self) { group in
+                var next = tiles.makeIterator(), running = 0
+                while !Task.isCancelled {
+                    while running < 4, let (z, x, y) = next.next() {
+                        group.addTask { _ = await tile(z: z, x: x, y: y) }
+                        running += 1
+                    }
+                    guard running > 0, await group.next() != nil else { break }
+                    running -= 1
+                }
+                group.cancelAll()
+            }
+        }
+    }
+
+    private static func keep(_ data: Data, _ key: String) -> Data {
+        memory.setObject(data as NSData, forKey: key as NSString, cost: data.count)
+        return data
     }
 
     /// Snapshots carry an Apple Maps logo in a corner, so a wider area is taken and only the middle is kept:
     /// the logo falls in the margin, and the credit is drawn once on the video instead. The snapshot comes at the
-    /// screen's scale whatever is asked, so the middle is redrawn at exactly `size` pixels.
-    @MainActor private static func snapshot(z: Int, x: Int, y: Int) async -> Data? {
-        let world = MKMapRect.world, side = world.size.width / Double(1 << z), pad = 0.125
-        let options = MKMapSnapshotter.Options()
-        options.mapRect = MKMapRect(x: world.origin.x + (Double(x) - pad) * side, y: world.origin.y + (Double(y) - pad) * side,
-                                    width: side * (1 + 2 * pad), height: side * (1 + 2 * pad))
-        options.size = CGSize(width: Double(size) * (1 + 2 * pad), height: Double(size) * (1 + 2 * pad))
-        options.preferredConfiguration = MKImageryMapConfiguration(elevationStyle: .flat)
-        options.traitCollection = UITraitCollection { $0.displayScale = 1; $0.userInterfaceStyle = .light }
-        var shot = try? await MKMapSnapshotter(options: options).start()
-        if shot == nil { shot = try? await MKMapSnapshotter(options: options).start() }
-        guard let cg = shot?.image.cgImage else { return nil }
-        let k = Double(cg.width) / (1 + 2 * pad), m = k * pad
+    /// screen's scale whatever is asked, so the middle is redrawn at exactly `size` pixels. Only the snapshot itself
+    /// runs on the main thread; cropping and JPEG encoding happen in the background.
+    private static func snapshot(z: Int, x: Int, y: Int) async -> Data? {
+        guard let cg = await snapshotImage(z: z, x: x, y: y) else { return nil }
+        let pad = 0.125, k = Double(cg.width) / (1 + 2 * pad), m = k * pad
         guard let middle = cg.cropping(to: CGRect(x: m, y: m, width: k, height: k).integral) else { return nil }
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
@@ -63,13 +88,26 @@ enum MapDetail {
         return out.jpegData(compressionQuality: 0.85)
     }
 
+    @MainActor private static func snapshotImage(z: Int, x: Int, y: Int) async -> CGImage? {
+        let world = MKMapRect.world, side = world.size.width / Double(1 << z), pad = 0.125
+        let options = MKMapSnapshotter.Options()
+        options.mapRect = MKMapRect(x: world.origin.x + (Double(x) - pad) * side, y: world.origin.y + (Double(y) - pad) * side,
+                                    width: side * (1 + 2 * pad), height: side * (1 + 2 * pad))
+        options.size = CGSize(width: Double(size) * (1 + 2 * pad), height: Double(size) * (1 + 2 * pad))
+        options.preferredConfiguration = MKImageryMapConfiguration(elevationStyle: .flat)
+        options.traitCollection = UITraitCollection { $0.displayScale = 1; $0.userInterfaceStyle = .light }
+        var shot = try? await MKMapSnapshotter(options: options).start()
+        if shot == nil, !Task.isCancelled { shot = try? await MKMapSnapshotter(options: options).start() }
+        return shot?.image.cgImage
+    }
+
     /// The street route from a to b ([lat, lng] each), by car ("drive") or on foot ("walk"), as
     /// ["path": [lng, lat, lng, lat, ...], "km": Double], or nil when Apple Maps has none.
     static func route(from a: [Double], to b: [Double], how: String) async -> [String: Any]? {
         guard a.count == 2, b.count == 2 else { return nil }
         let request = MKDirections.Request()
-        request.source = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: a[0], longitude: a[1])))
-        request.destination = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: b[0], longitude: b[1])))
+        request.source = MapPlace.item(at: CLLocation(latitude: a[0], longitude: a[1]))
+        request.destination = MapPlace.item(at: CLLocation(latitude: b[0], longitude: b[1]))
         request.transportType = how == "walk" ? .walking : .automobile
         guard let found = try? await MKDirections(request: request).calculate(), let best = found.routes.first else { return nil }
         let line = best.polyline, n = line.pointCount, step = max(1, n / 3000)
@@ -125,6 +163,111 @@ extension MapDetail {
         options.traitCollection = UITraitCollection { $0.displayScale = 1 }
         options.pointOfInterestFilter = .excludingAll
         return try? await MKLookAroundSnapshotter(scene: scene, options: options).snapshot.image
+    }
+}
+
+/// A place from Apple Maps in the few parts the app uses. iOS 26 replaced placemarks and CLGeocoder with
+/// MKMapItem's address and MKGeocodingRequest; earlier iOS versions still need the old ones, which are only used there.
+struct MapPlace {
+    var name: String?
+    var location: CLLocation
+    var street: String?
+    var town: String?
+    var region: String?
+    var country: String?
+    var cc: String?
+    var poi = false
+
+    init(_ item: MKMapItem) {
+        if #available(iOS 26, *) { self.init(modern: item); return }
+        let (mark, c) = Legacy.placemark(of: item)
+        self.init(mark, name: item.name, poi: item.pointOfInterestCategory != nil,
+                  location: mark.location ?? CLLocation(latitude: c.latitude, longitude: c.longitude))
+    }
+
+    @available(iOS 26, *)
+    private init(modern item: MKMapItem) {
+        name = item.name
+        poi = item.pointOfInterestCategory != nil
+        location = item.location
+        let rep = item.addressRepresentations
+        town = rep?.cityName
+        region = rep?.cityWithContext(.full).flatMap { $0 == rep?.cityName ? nil : $0 }
+        country = rep?.regionName
+        cc = rep?.region?.identifier
+        street = item.address?.shortAddress.flatMap { $0.components(separatedBy: ",").first }
+    }
+
+    private init(_ mark: CLPlacemark, name: String?, poi: Bool, location: CLLocation) {
+        self.name = name
+        self.poi = poi
+        self.location = location
+        let street = [mark.subThoroughfare, mark.thoroughfare].compactMap { $0 }.joined(separator: " ")
+        self.street = street.isEmpty ? nil : street
+        town = mark.locality ?? mark.subLocality
+        region = mark.administrativeArea
+        country = mark.country
+        cc = mark.isoCountryCode
+    }
+
+    /// Places for an address or a place name.
+    static func geocode(_ text: String) async -> [MapPlace] {
+        if #available(iOS 26, *) {
+            return ((try? await MKGeocodingRequest(addressString: text)?.mapItems) ?? []).map { MapPlace($0) }
+        }
+        return await Legacy.geocode(text).compactMap { mark in
+            mark.location.map { MapPlace(mark, name: mark.name, poi: !(mark.areasOfInterest ?? []).isEmpty, location: $0) }
+        }
+    }
+
+    /// What is at a spot: its street, town and country.
+    static func reverse(_ spot: CLLocation) async -> MapPlace? {
+        if #available(iOS 26, *) {
+            return (try? await MKReverseGeocodingRequest(location: spot)?.mapItems)?.first.map { MapPlace($0) }
+        }
+        guard let mark = await Legacy.reverse(spot) else { return nil }
+        return MapPlace(mark, name: mark.areasOfInterest?.first, poi: false, location: spot)
+    }
+
+    /// A map item at a spot, for directions.
+    static func item(at spot: CLLocation) -> MKMapItem {
+        if #available(iOS 26, *) { return MKMapItem(location: spot, address: nil) }
+        return Legacy.item(at: spot.coordinate)
+    }
+}
+
+/// The calls iOS 26 deprecated, for iOS 17 to 18 only. Reached through a protocol, so a build for iOS 26 and later,
+/// where they never run, shows no deprecation warnings.
+private protocol LegacyMaps {
+    static func placemark(of item: MKMapItem) -> (CLPlacemark, CLLocationCoordinate2D)
+    static func geocode(_ text: String) async -> [CLPlacemark]
+    static func reverse(_ spot: CLLocation) async -> CLPlacemark?
+    static func item(at c: CLLocationCoordinate2D) -> MKMapItem
+}
+
+private enum LegacyImpl: LegacyMaps {
+    @available(iOS, deprecated: 26.0)
+    static func placemark(of item: MKMapItem) -> (CLPlacemark, CLLocationCoordinate2D) { (item.placemark, item.placemark.coordinate) }
+    @available(iOS, deprecated: 26.0)
+    static func geocode(_ text: String) async -> [CLPlacemark] { (try? await CLGeocoder().geocodeAddressString(text)) ?? [] }
+    @available(iOS, deprecated: 26.0)
+    static func reverse(_ spot: CLLocation) async -> CLPlacemark? { try? await CLGeocoder().reverseGeocodeLocation(spot).first }
+    @available(iOS, deprecated: 26.0)
+    static func item(at c: CLLocationCoordinate2D) -> MKMapItem { MKMapItem(placemark: MKPlacemark(coordinate: c)) }
+}
+
+private let Legacy: LegacyMaps.Type = LegacyImpl.self
+
+/// Runs one fetch per key at a time: a second caller for the same tile waits for the first one's answer.
+private actor InFlight {
+    private var running: [String: Task<Data?, Never>] = [:]
+    func run(_ key: String, _ work: @escaping @Sendable () async -> Data?) async -> Data? {
+        if let t = running[key] { return await t.value }
+        let t = Task { await work() }
+        running[key] = t
+        let value = await t.value
+        running[key] = nil
+        return value
     }
 }
 
