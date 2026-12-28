@@ -1,4 +1,5 @@
 import MapKit
+import Network
 import UIKit
 
 /// Close-up map for journeys inside a town: Apple Maps satellite tiles past the bundled map's level 5, and routes that
@@ -7,8 +8,8 @@ import UIKit
 enum MapDetail {
     static let size = 512 // pixels per tile
     private static let gate = Gate(6) // snapshots at once
-    private static let memory: NSCache<NSString, NSString> = {
-        let c = NSCache<NSString, NSString>()
+    private static let memory: NSCache<NSString, NSData> = {
+        let c = NSCache<NSString, NSData>()
         c.totalCostLimit = 48 << 20
         return c
     }()
@@ -18,41 +19,76 @@ enum MapDetail {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }()
+    private static let inFlight = InFlight()
+    @MainActor private static var warming: Task<Void, Never>?
+    /// Whether the connection is Wi-Fi or similar, or mobile data (or a phone's hotspot).
+    private static let network: NWPathMonitor = {
+        let m = NWPathMonitor()
+        m.start(queue: .global(qos: .utility))
+        return m
+    }()
 
-    /// The Web Mercator tile z/x/y (the same scheme as the bundled tiles) as a base64 JPEG, or nil.
-    static func tile(z: Int, x: Int, y: Int) async -> String? {
+    /// Starts watching the connection, so the first `warm(_:ahead:)` already knows what it is.
+    static func start() { _ = network }
+
+    /// The Web Mercator tile z/x/y (the same scheme as the bundled tiles) as JPEG data, or nil. The page reads it as a
+    /// plain file, travelmap://localhost/tile/z/x/y.jpg (see BundledFiles). A tile being fetched is fetched once.
+    static func tile(z: Int, x: Int, y: Int) async -> Data? {
         guard (6...18).contains(z), x >= 0, y >= 0, x < 1 << z, y < 1 << z else { return nil }
-        let key = "\(z)_\(x)_\(y)", file = folder.appendingPathComponent(key + ".jpg")
-        if let hit = memory.object(forKey: key as NSString) { return hit as String }
-        if let data = try? Data(contentsOf: file) { return keep(data, key) }
-        await gate.enter()
-        defer { Task { await gate.leave() } }
-        guard let data = await snapshot(z: z, x: x, y: y) else { return nil }
-        try? data.write(to: file)
-        return keep(data, key)
+        let key = "\(z)_\(x)_\(y)"
+        if let hit = memory.object(forKey: key as NSString) { return hit as Data }
+        return await inFlight.run(key) {
+            let file = folder.appendingPathComponent(key + ".jpg")
+            if let data = try? Data(contentsOf: file) { return keep(data, key) }
+            await gate.enter()
+            defer { Task { await gate.leave() } }
+            guard let data = await snapshot(z: z, x: x, y: y) else { return nil }
+            try? data.write(to: file)
+            return keep(data, key)
+        }
     }
 
-    private static func keep(_ data: Data, _ key: String) -> String {
-        let text = data.base64EncodedString()
-        memory.setObject(text as NSString, forKey: key as NSString, cost: text.utf8.count)
-        return text
+    /// Fetches these tiles ("z_x_y", in the order they will be drawn) ahead of a video export, a few at a time, so
+    /// the drawing rarely has to wait for one. A new list replaces the one being fetched; an empty list stops.
+    /// `ahead`: fetched before the export was asked for (the Video step is open). On mobile data only the first
+    /// tiles are then fetched, so just looking at the step doesn't use a lot of data.
+    @MainActor static func warm(_ keys: [String], ahead: Bool = false) {
+        warming?.cancel()
+        let path = network.currentPath, frugal = ahead && (path.status != .satisfied || path.isExpensive || path.isConstrained)
+        let tiles = keys.prefix(frugal ? 60 : 900).compactMap { k -> (Int, Int, Int)? in
+            let n = k.split(separator: "_").compactMap { Int($0) }
+            return n.count == 3 ? (n[0], n[1], n[2]) : nil
+        }
+        guard !tiles.isEmpty else { warming = nil; return }
+        warming = Task.detached(priority: .utility) {
+            // four at a time, so the tiles the drawing asks for itself still find a free snapshot slot
+            await withTaskGroup(of: Void.self) { group in
+                var next = tiles.makeIterator(), running = 0
+                while !Task.isCancelled {
+                    while running < 4, let (z, x, y) = next.next() {
+                        group.addTask { _ = await tile(z: z, x: x, y: y) }
+                        running += 1
+                    }
+                    guard running > 0, await group.next() != nil else { break }
+                    running -= 1
+                }
+                group.cancelAll()
+            }
+        }
+    }
+
+    private static func keep(_ data: Data, _ key: String) -> Data {
+        memory.setObject(data as NSData, forKey: key as NSString, cost: data.count)
+        return data
     }
 
     /// Snapshots carry an Apple Maps logo in a corner, so a wider area is taken and only the middle is kept:
     /// the logo falls in the margin, and the credit is drawn once on the video instead. The snapshot comes at the
-    /// screen's scale whatever is asked, so the middle is redrawn at exactly `size` pixels.
-    @MainActor private static func snapshot(z: Int, x: Int, y: Int) async -> Data? {
-        let world = MKMapRect.world, side = world.size.width / Double(1 << z), pad = 0.125
-        let options = MKMapSnapshotter.Options()
-        options.mapRect = MKMapRect(x: world.origin.x + (Double(x) - pad) * side, y: world.origin.y + (Double(y) - pad) * side,
-                                    width: side * (1 + 2 * pad), height: side * (1 + 2 * pad))
-        options.size = CGSize(width: Double(size) * (1 + 2 * pad), height: Double(size) * (1 + 2 * pad))
-        options.preferredConfiguration = MKImageryMapConfiguration(elevationStyle: .flat)
-        options.traitCollection = UITraitCollection { $0.displayScale = 1; $0.userInterfaceStyle = .light }
-        var shot = try? await MKMapSnapshotter(options: options).start()
-        if shot == nil { shot = try? await MKMapSnapshotter(options: options).start() }
-        guard let cg = shot?.image.cgImage else { return nil }
-        let k = Double(cg.width) / (1 + 2 * pad), m = k * pad
+    /// screen's scale whatever is asked, so the middle is redrawn at exactly `size` pixels. Only the snapshot itself
+    /// runs on the main thread; cropping and JPEG encoding happen in the background.
+    private static func snapshot(z: Int, x: Int, y: Int) async -> Data? {
+        guard let cg = await snapshotImage(z: z, x: x, y: y) else { return nil }
+        let pad = 0.125, k = Double(cg.width) / (1 + 2 * pad), m = k * pad
         guard let middle = cg.cropping(to: CGRect(x: m, y: m, width: k, height: k).integral) else { return nil }
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
@@ -61,6 +97,19 @@ enum MapDetail {
             UIImage(cgImage: middle).draw(in: CGRect(x: 0, y: 0, width: size, height: size))
         }
         return out.jpegData(compressionQuality: 0.85)
+    }
+
+    @MainActor private static func snapshotImage(z: Int, x: Int, y: Int) async -> CGImage? {
+        let world = MKMapRect.world, side = world.size.width / Double(1 << z), pad = 0.125
+        let options = MKMapSnapshotter.Options()
+        options.mapRect = MKMapRect(x: world.origin.x + (Double(x) - pad) * side, y: world.origin.y + (Double(y) - pad) * side,
+                                    width: side * (1 + 2 * pad), height: side * (1 + 2 * pad))
+        options.size = CGSize(width: Double(size) * (1 + 2 * pad), height: Double(size) * (1 + 2 * pad))
+        options.preferredConfiguration = MKImageryMapConfiguration(elevationStyle: .flat)
+        options.traitCollection = UITraitCollection { $0.displayScale = 1; $0.userInterfaceStyle = .light }
+        var shot = try? await MKMapSnapshotter(options: options).start()
+        if shot == nil, !Task.isCancelled { shot = try? await MKMapSnapshotter(options: options).start() }
+        return shot?.image.cgImage
     }
 
     /// The street route from a to b ([lat, lng] each), by car ("drive") or on foot ("walk"), as
@@ -125,6 +174,19 @@ extension MapDetail {
         options.traitCollection = UITraitCollection { $0.displayScale = 1 }
         options.pointOfInterestFilter = .excludingAll
         return try? await MKLookAroundSnapshotter(scene: scene, options: options).snapshot.image
+    }
+}
+
+/// Runs one fetch per key at a time: a second caller for the same tile waits for the first one's answer.
+private actor InFlight {
+    private var running: [String: Task<Data?, Never>] = [:]
+    func run(_ key: String, _ work: @escaping @Sendable () async -> Data?) async -> Data? {
+        if let t = running[key] { return await t.value }
+        let t = Task { await work() }
+        running[key] = t
+        let value = await t.value
+        running[key] = nil
+        return value
     }
 }
 

@@ -13,14 +13,17 @@
     };
     window.nativeEmit = (type, data) => call({ op: 'event', type, data }).catch(() => {}); // news for the SwiftUI screens
     window.nativePlaces = q => call({ op: 'places', q }); // Apple Maps; rejects when offline
-    window.nativeTile = (z, x, y) => call({ op: 'tile', z, x, y }); // an Apple Maps satellite tile, 512 px base64 JPEG, or null; needs a connection
+    // An Apple Maps satellite tile as a 512 px JPEG Blob, or null; needs a connection. It comes as a plain file from the
+    // app (BundledFiles), not as base64 text through the bridge, which took encoding, copying and decoding per tile.
+    window.nativeTile = (z, x, y) => fetch(`tile/${z}/${x}/${y}.jpg`).then(r => r.ok ? r.blob() : null);
+    window.nativeTilesWarm = (keys, ahead = false) => call({ op: 'tiles-warm', keys, ahead }).catch(() => {}); // fetches these tiles ahead, newest list wins; [] stops
     window.nativeRoute = ({ a, b, how }) => call({ op: 'route', a: [a.lat, a.lng], b: [b.lat, b.lng], how }); // { path: [lng, lat, ...], km } along the streets, or null
     window.nativeLookAround = p => call({ op: 'lookaround', lat: p.lat, lng: p.lng }); // { data: base64 JPEG, credit } or null where Look Around has no imagery
     window.nativeLandmark = p => call({ op: 'landmark', name: p.name, lat: p.lat, lng: p.lng }); // { data: base64 JPEG, credit } or null
     const save = f => send('finish', f);
     window.nativeShare = f => send('share', f); // the share sheet; rejects with 'cancelled' when closed
     // the iPhone's own photo picker: [{ meta: { lat, lng, at }, load(): Promise<Blob> }], small JPEGs made on demand
-    window.nativePick = async limit => (await call({ op: 'pick', limit }) || []).map(({ id, ...meta }) => ({ meta, load: async () => { const b = await call({ op: 'pick-image', id, size: 1600 }); if (!b) throw Error('unreadable'); return new Blob([Uint8Array.from(atob(b), c => c.charCodeAt(0))], { type: 'image/jpeg' }); } }));
+    window.nativePick = async limit => (await call({ op: 'pick', limit }) || []).map(({ id, ...meta }) => ({ meta, load: async () => { const b = await call({ op: 'pick-image', id, size: 1600 }); if (!b) throw Error('unreadable'); return (await fetch('data:image/jpeg;base64,' + b)).blob(); } }));
     window.nativePickDone = () => call({ op: 'pick-clear' }).catch(() => {});
     window.nativeRec = { start: () => call({ op: 'rec-start' }), stop: () => call({ op: 'rec-stop' }), clear: () => call({ op: 'rec-clear' }), status: () => call({ op: 'rec-status' }), points: () => call({ op: 'rec-points' }) };
     window.claude = { use: async name => name === 'downloads' ? { save } : null };

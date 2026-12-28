@@ -35,6 +35,12 @@ struct VideoStepView: View {
         .onDisappear {
             if engine.export.isRendering { Task { await engine.cancelVideo() } }
         }
+        // Once the route is worked out (and again when it changes), the video's close-up map starts loading.
+        .task(id: engine.state.ready ? engine.state.dur : -1) {
+            guard engine.state.ready, engine.export == .idle else { return }
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled { await engine.prefetchVideoMap() }
+        }
     }
 
     // MARK: - Before making

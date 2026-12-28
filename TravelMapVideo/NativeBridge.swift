@@ -34,9 +34,8 @@ final class NativeBridge: NSObject, WKScriptMessageHandlerWithReply {
                     return (nil, "bad request")
                 }
                 return (await Landmark.photo(name: name, lat: lat, lng: lng), nil)
-            case "tile":
-                guard let z = body["z"] as? Int, let x = body["x"] as? Int, let y = body["y"] as? Int else { return (nil, "bad request") }
-                return (await MapDetail.tile(z: z, x: x, y: y), nil)
+            case "tiles-warm":
+                MapDetail.warm((body["keys"] as? [String]) ?? [], ahead: body["ahead"] as? Bool ?? false)
             case "route":
                 guard let a = body["a"] as? [Double], let b = body["b"] as? [Double] else { return (nil, "bad request") }
                 return (await MapDetail.route(from: a, to: b, how: body["how"] as? String ?? "drive"), nil)

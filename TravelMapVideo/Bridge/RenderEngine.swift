@@ -77,6 +77,7 @@ final class RenderEngine {
     func start() {
         guard !started else { return }
         started = true
+        MapDetail.start()
         webView.load(URLRequest(url: Self.startURL))
     }
 
@@ -242,6 +243,9 @@ final class RenderEngine {
     }
 
     func cancelVideo() async { _ = try? await run("TV.cancel()") }
+
+    /// Starts fetching the close-up map the video will need, so Make video doesn't wait for it frame by frame.
+    func prefetchVideoMap() async { _ = try? await run("TV.prefetch()") }
 
     /// Saves the finished video to Photos (asks only to add photos). Returns the renderer's result text.
     func saveVideo() async -> String {
