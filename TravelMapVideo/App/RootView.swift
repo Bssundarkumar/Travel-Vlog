@@ -5,6 +5,9 @@ struct RootView: View {
     @Environment(RenderEngine.self) private var engine
     @Environment(AppRouter.self) private var router
     @Environment(\.scenePhase) private var scenePhase
+    /// Set once the first-launch guide has been shown (or skipped), so it appears only once.
+    @AppStorage("seenWelcomeGuide") private var seenWelcomeGuide = false
+    @State private var showWelcomeGuide = false
 
     var body: some View {
         @Bindable var router = router
@@ -30,6 +33,14 @@ struct RootView: View {
                 .accessibilityHidden(true)
         }
         .sheet(isPresented: $router.showSettings) { SettingsView() }
+        .fullScreenCover(isPresented: $showWelcomeGuide, onDismiss: { seenWelcomeGuide = true }) {
+            WelcomeGuideView()
+        }
+        .onAppear {
+            // First launch only. Someone updating from an earlier version who already has trips doesn't need it.
+            guard !seenWelcomeGuide else { return }
+            if store.trips.isEmpty { showWelcomeGuide = true } else { seenWelcomeGuide = true }
+        }
         .task { await setUp() }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { store.flush() }
