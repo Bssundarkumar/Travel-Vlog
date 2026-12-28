@@ -446,6 +446,7 @@ window.TV = {
   async save() { if (!file) throw Error('Make the video first.'); await $('save').onclick(); return said(); },
   async share() { if (!file) throw Error('Make the video first.'); await $('share').onclick(); return said(); },
   discardVideo() { if (file || locked) { say(''); back(); } return true; },
+  avatar(url) { Engine.avatar(typeof url === 'string' && url.startsWith('data:image/') ? url : null); return true; }, // the traveller's photo over the vehicle, or null for none
   journeyList() { return tl ? summary(tl) : ''; },
   undo() { const b = $('toast').lastElementChild; if (!$('toast').hidden && !b.hidden) b.click(); return true; },
   async purge(keep) { if (locked) return 0; const k = new Set([...(keep || []), ...trip.stops.flatMap(s => s.photos || []), ...trip.shots.map(s => s.id)]); const keys = await idb('readonly', o => o.getAllKeys()); let n = 0; for (const id of keys || []) if (!k.has(id)) { idb('readwrite', o => o.delete(id)); pics.delete(id); n++; } return n; },

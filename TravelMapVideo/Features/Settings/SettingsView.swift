@@ -1,4 +1,5 @@
 import CoreLocation
+import PhotosUI
 import SwiftUI
 import UIKit
 
@@ -6,11 +7,49 @@ struct SettingsView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+    @State private var pickedPhoto: PhotosPickerItem?
+    @State private var photoProblem: String?
 
     var body: some View {
         @Bindable var settings = settings
         NavigationStack {
             Form {
+                Section {
+                    HStack(spacing: Spacing.m) {
+                        profileImage
+                        VStack(alignment: .leading, spacing: 8) {
+                            PhotosPicker(selection: $pickedPhoto, matching: .images) {
+                                Text(settings.profilePhoto == nil ? "Choose a photo" : "Change photo")
+                            }
+                            .frame(minHeight: Spacing.touch)
+                            if settings.profilePhoto != nil {
+                                Button("Remove", role: .destructive) { settings.profilePhoto = nil }
+                                    .frame(minHeight: Spacing.touch)
+                            }
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                    if let photoProblem {
+                        Text(photoProblem).font(.footnote).foregroundStyle(.red)
+                    }
+                } header: {
+                    Text("Your photo")
+                } footer: {
+                    Text("Shown in a circle above the vehicle as it travels, in the preview and in every video you make.")
+                }
+                .onChange(of: pickedPhoto) { _, item in
+                    guard let item else { return }
+                    Task {
+                        defer { pickedPhoto = nil }
+                        guard let data = try? await item.loadTransferable(type: Data.self),
+                              let jpeg = await Task.detached(operation: { AppSettings.profileJPEG(from: data) }).value else {
+                            photoProblem = "That photo couldn't be opened. Try another one."
+                            return
+                        }
+                        photoProblem = nil
+                        settings.profilePhoto = jpeg
+                    }
+                }
                 Section("Appearance") {
                     SwiftUI.Picker("Appearance", selection: $settings.appearance) {
                         ForEach(AppSettings.Appearance.allCases) { Text($0.title).tag($0) }
@@ -58,6 +97,23 @@ struct SettingsView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
+        }
+    }
+
+    @ViewBuilder private var profileImage: some View {
+        if let data = settings.profilePhoto, let image = UIImage(data: data) {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFill()
+                .frame(width: 64, height: 64)
+                .clipShape(Circle())
+                .accessibilityLabel("Your photo")
+        } else {
+            Image(systemName: "person.crop.circle.fill")
+                .resizable()
+                .frame(width: 64, height: 64)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
         }
     }
 }
