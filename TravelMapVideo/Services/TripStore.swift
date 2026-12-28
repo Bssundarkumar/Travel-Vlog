@@ -63,6 +63,11 @@ final class TripStore {
         try? FileManager.default.removeItem(at: file(id))
     }
 
+    /// Deletes every trip that could be read. Files that could not be read are left alone.
+    func deleteAll() {
+        for id in trips.map(\.id) { delete(id) }
+    }
+
     /// A trip started from Home and left before anything was added is not kept.
     func discardIfEmpty(_ id: UUID) {
         if let t = trip(id), t.doc.isEmpty { delete(id) }

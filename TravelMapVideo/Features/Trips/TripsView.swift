@@ -66,15 +66,7 @@ struct TripsView: View {
                 }
             }
         }
-        // An alert, not a confirmation dialog: on iOS 26 the dialog became a popover pointing at the wrong row.
-        .alert("Delete \u{201C}\(pendingDelete?.doc.displayTitle ?? "")\u{201D}?",
-               isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
-               presenting: pendingDelete) { trip in
-            Button("Delete Trip", role: .destructive) { delete(trip) }
-            Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("The trip and the copies of its photos kept by Travel Vlog are removed. Photos in your library are not affected.")
-        }
+        .confirmTripDelete($pendingDelete, delete: delete)
     }
 
     private func row(_ trip: Trip) -> some View {
@@ -101,8 +93,21 @@ struct TripsView: View {
     private func delete(_ trip: Trip) {
         store.delete(trip.id)
         pendingDelete = nil
-        if store.allFilesRead {
-            Task { await engine.purgePhotos(keeping: store.allPhotoIDs) }
+        Task { await engine.purgeUnusedPhotos(of: store) }
+    }
+}
+
+extension View {
+    /// Asks before deleting a trip. An alert, not a confirmation dialog: on iOS 26 the dialog became a popover
+    /// pointing at the wrong row.
+    func confirmTripDelete(_ pending: Binding<Trip?>, delete: @escaping (Trip) -> Void) -> some View {
+        alert("Delete \u{201C}\(pending.wrappedValue?.doc.displayTitle ?? "")\u{201D}?",
+              isPresented: Binding(get: { pending.wrappedValue != nil }, set: { if !$0 { pending.wrappedValue = nil } }),
+              presenting: pending.wrappedValue) { trip in
+            Button("Delete Trip", role: .destructive) { delete(trip) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("The trip and the copies of its photos kept by Travel Vlog are removed. Photos in your library are not affected.")
         }
     }
 }

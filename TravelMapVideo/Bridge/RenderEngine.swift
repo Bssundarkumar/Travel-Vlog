@@ -195,6 +195,11 @@ final class RenderEngine {
         }
     }
 
+    /// Deletes stored photos that no trip in the store uses, but only when every trip file was read.
+    func purgeUnusedPhotos(of store: TripStore) async {
+        if store.allFilesRead { await purgePhotos(keeping: store.allPhotoIDs) }
+    }
+
     /// The trip saved by the earlier, web-only editor, if any (it is not a sample).
     func legacyTrip() async -> TripDoc? {
         BridgeJSON.decode(TripDoc.self, from: try? await run("TV.legacy()"))
