@@ -12,6 +12,7 @@ struct SettingsView: View {
     @Environment(\.openURL) private var openURL
     @State private var pickedPhoto: PhotosPickerItem?
     @State private var photoProblem: String?
+    @State private var showGuide = false
 
     var body: some View {
         @Bindable var settings = settings
@@ -102,6 +103,8 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
                 Section("About") {
+                    Button("How to Use Travel Vlog") { showGuide = true }
+                        .frame(minHeight: Spacing.touch)
                     LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0")
                     Text("Map: NASA Earth Observatory; close-ups in towns: Apple Maps. Roads and railways: Natural Earth; streets in towns: Apple Maps. Places: GeoNames and Apple Maps. Landmark photos: Wikimedia Commons. Street views: Apple Maps Look Around. Distances follow the drawn line, so they are estimates.")
                         .font(.footnote)
@@ -115,6 +118,7 @@ struct SettingsView: View {
             } message: {
                 Text("This can\u{2019}t be undone. Photos in your library are not affected.")
             }
+            .sheet(isPresented: $showGuide) { WelcomeGuideView() }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
