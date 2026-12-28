@@ -75,7 +75,9 @@ final class WatchLink: NSObject, WCSessionDelegate {
 
     /// Saves a journey under the name the watch gave it and tells the watch, which then lets go of its copy.
     /// A journey sent twice is saved once.
-    nonisolated private static func save(_ info: [String: Any], move file: URL? = nil) {
+    /// Returns the name to confirm, or nil when it couldn't be saved; `confirm` false leaves the reply to the caller.
+    @discardableResult
+    nonisolated private static func save(_ info: [String: Any], move file: URL? = nil, confirm: Bool = true) -> String? {
         let started = (info["started"] as? Double).map { Int($0) } ?? Int(Date().timeIntervalSince1970)
         let kind = info["kind"] as? String ?? "road"
         let safe = ["hike", "bike"].contains(kind) ? kind : "road"
@@ -84,11 +86,13 @@ final class WatchLink: NSObject, WCSessionDelegate {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try? FileManager.default.removeItem(at: target)
         if let file {
-            guard (try? FileManager.default.moveItem(at: file, to: target)) != nil else { return }
+            guard (try? FileManager.default.moveItem(at: file, to: target)) != nil else { return nil }
         } else {
-            guard let data = info["csv"] as? Data, (try? data.write(to: target)) != nil else { return }
+            guard let data = info["csv"] as? Data, (try? data.write(to: target)) != nil else { return nil }
         }
-        WCSession.default.transferUserInfo(["received": info["name"] as? String ?? name])
+        let sent = info["name"] as? String ?? name
+        if confirm { WCSession.default.transferUserInfo(["received": sent]) }
+        return sent
     }
 
     nonisolated func session(_ session: WCSession, didReceive file: WCSessionFile) {
@@ -100,6 +104,13 @@ final class WatchLink: NSObject, WCSessionDelegate {
     nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) {
         guard userInfo["csv"] is Data else { return }
         Self.save(userInfo)
+        Task { @MainActor in reload() }
+    }
+
+    /// A journey handed over while both apps are running; the reply confirms it.
+    nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any], replyHandler: @escaping ([String: Any]) -> Void) {
+        guard message["csv"] is Data, let name = Self.save(message, confirm: false) else { replyHandler([:]); return }
+        replyHandler(["received": name])
         Task { @MainActor in reload() }
     }
 

@@ -63,7 +63,18 @@ final class PhoneLink: NSObject, WCSessionDelegate {
                                        "kind": parts.count > 2 ? String(parts[2]) : "road"]
             if let data = try? Data(contentsOf: file), data.count <= Self.inline {
                 info["csv"] = data
-                WCSession.default.transferUserInfo(info)
+                if WCSession.default.isReachable {
+                    // The iPhone app is running: hand it over now and hear back at once; queue it if that fails.
+                    let payload = info
+                    WCSession.default.sendMessage(info, replyHandler: { reply in
+                        guard let done = reply["received"] as? String else { return }
+                        Task { @MainActor in PhoneLink.shared.confirmed(done) }
+                    }, errorHandler: { _ in
+                        WCSession.default.transferUserInfo(payload)
+                    })
+                } else {
+                    WCSession.default.transferUserInfo(info)
+                }
             } else {
                 WCSession.default.transferFile(file, metadata: info)
             }
@@ -87,12 +98,15 @@ final class PhoneLink: NSObject, WCSessionDelegate {
     }
 
     /// The iPhone confirms each journey it has saved; only then does it leave the outbox.
+    private func confirmed(_ name: String) {
+        guard !name.contains("/") else { return }
+        try? FileManager.default.removeItem(at: outbox.appendingPathComponent(name))
+        count()
+    }
+
     nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) {
-        guard let name = userInfo["received"] as? String, !name.contains("/") else { return }
-        Task { @MainActor in
-            try? FileManager.default.removeItem(at: outbox.appendingPathComponent(name))
-            count()
-        }
+        guard let name = userInfo["received"] as? String else { return }
+        Task { @MainActor in confirmed(name) }
     }
 
     nonisolated func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer, error: Error?) {
