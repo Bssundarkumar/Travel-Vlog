@@ -259,6 +259,17 @@ gl_FragColor=vec4(o,k);}` });
   function credit(g, text, w, h) { // the photographer and licence, small along the bottom of the print
     g.save(); g.font = '500 22px Barlow, sans-serif'; g.textAlign = 'right'; g.textBaseline = 'bottom'; const tw = Math.min(g.measureText(text).width, w - 24);
     g.fillStyle = 'rgba(0,12,20,.55)'; g.fillRect(w / 2 - tw - 20, h / 2 - 34, tw + 20, 34); g.fillStyle = '#fff'; g.fillText(text, w / 2 - 10, h / 2 - 6, w - 34); g.restore(); }
+  // The traveller's own photo, set in the app's Settings: a round badge that rides above the vehicle.
+  let face = null;
+  function avatar(url) { if (!url) { face = null; api.onload?.(); return; } const im = new Image(); im.onload = () => { face = im; api.onload?.(); }; im.src = url; }
+  const lift = (l, k) => Vehicles.size[l.mode] * .42 * k + 74; // from the vehicle to the badge's centre
+  function badge(g, c, l, d, k, t, color) { // a ring in the route's colour, on a dotted line down to the vehicle
+    if (!face || k <= .01) return; const v = at(l, d), q = project(c, v.x, v.y, alt(l, d) / c.W); if (!q) return; const s = Math.min(face.width, face.height);
+    const r = 58 * (.7 + .3 * cl(k)), y = q[1] - lift(l, k) - 18 + 4 * Math.sin(t * 2.4), foot = q[1] - Vehicles.size[l.mode] * .2 * k;
+    g.save(); g.globalAlpha = cl(k * 1.6); g.setLineDash([3, 11]); g.lineCap = 'round'; g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 5; g.beginPath(); g.moveTo(q[0], y + r + 12); g.lineTo(q[0], foot); g.stroke(); g.setLineDash([]);
+    g.translate(q[0], y); g.shadowColor = color; g.shadowBlur = 34 * S; g.beginPath(); g.arc(0, 0, r + 12, 0, 7); g.fillStyle = color; g.fill(); g.shadowColor = 'transparent';
+    g.beginPath(); g.arc(0, 0, r + 4, 0, 7); g.fillStyle = '#fff'; g.fill(); g.beginPath(); g.arc(0, 0, r, 0, 7); g.clip(); g.drawImage(face, (face.width - s) / 2, (face.height - s) / 2, s, s, -r, -r, 2 * r, 2 * r); g.restore();
+  }
   function vehicle(g, c, l, d, k, t) {
     if (k <= .01) return; g.save(); g.globalAlpha = cl(k * 1.6); vehicle1(g, c, l, d, k, t); g.restore();
   }
@@ -318,10 +329,10 @@ gl_FragColor=vec4(o,k);}` });
     const seg = tl.stops.map((s, i) => tl.ph.find(q => q.type === 'stop' && q.i === i));
     const shown = tl.stops.map((s, i) => { const k = back((t - seg[i].a + (i ? .3 : .45)) / .5) * (1 - ss(0, .4, t - seg[i].b)); return { ...s, i, k, a: 1 - cl(k * 1.6) }; });
     if (p.type === 'leg' || p.type === 'stop') { const leg = p.type === 'leg', near = shown.filter(s => s.k > .01 && Math.abs(s.i - p.i) < 2), busy = [];
-      if (leg) { const l = tl.legs[p.i], v = at(l, d), q = project(c, v.x, v.y, alt(l, d) / c.W), n = shown[p.i + 1]; busy.push([FW / 2 - 430 * Z, yb(1400), 860 * Z, 270 * Z]); live.forEach(({ q }) => { const b = roadBox(q); busy.push([b.x - 330 * Z, b.y - 330 * Z, 660 * Z, 660 * Z]); }); if (q) { busy.push([q[0] - 105, q[1] - 90, 210, 160]); for (const s of shown) { const o = project(c, s.x, s.y); if (o) s.a *= ss(110, 230, Math.hypot(o[0] - q[0], o[1] - q[1])); } } n.pa = ss(0, .09, u); n.a = Math.min(n.a, n.pa); }
+      if (leg) { const l = tl.legs[p.i], v = at(l, d), q = project(c, v.x, v.y, alt(l, d) / c.W), n = shown[p.i + 1]; busy.push([FW / 2 - 430 * Z, yb(1400), 860 * Z, 270 * Z]); live.forEach(({ q }) => { const b = roadBox(q); busy.push([b.x - 330 * Z, b.y - 330 * Z, 660 * Z, 660 * Z]); }); if (q) { busy.push([q[0] - 105, q[1] - 90, 210, 160]); if (face && tl.face) busy.push([q[0] - 75, q[1] - lift(l, 1) - 95, 150, 150]); for (const s of shown) { const o = project(c, s.x, s.y); if (o) s.a *= ss(110, 230, Math.hypot(o[0] - q[0], o[1] - q[1])); } } n.pa = ss(0, .09, u); n.a = Math.min(n.a, n.pa); }
       if (!leg && tl.stops[p.i].pics?.length) busy.push([FW / 2 - 450 * Z, yt(160), 900 * Z, 960 * Z]);
       names(g, c, shown.filter(s => s.i <= p.i + (leg ? 1 : 0)).reverse(), tl, 44, busy, t); near.forEach(s => s.q && pin(g, s.q, tl.color, 11 + 4 * cl(s.k)));
-      if (leg) vehicle(g, c, tl.legs[p.i], d, ss(0, .5, u * tl.legs[p.i].base), t); else if (p.i) vehicle(g, c, tl.legs[p.i - 1], tl.legs[p.i - 1].len, 1 - ss(0, .45, t - p.a), t);
+      const ride = leg ? [tl.legs[p.i], d, ss(0, .5, u * tl.legs[p.i].base)] : p.i ? [tl.legs[p.i - 1], tl.legs[p.i - 1].len, 1 - ss(0, .45, t - p.a)] : null; if (ride) { vehicle(g, c, ...ride, t); if (tl.face) badge(g, c, ...ride, t, tl.color); }
       near.forEach(s => s.q && plate(g, s.q, s, s.k, tl.color)); live.forEach(({ s, q, a }) => { pin(g, q, '#0c2b30', 9 * cl(a * 8) * cl((1 - a) * 8)); roadShot(g, q, s, a); });
       if (leg) hud(g, tl, tl.legs[p.i], p, u, d); else if (tl.stops[p.i].pics?.length) photos(g, c, tl.stops[p.i], t - p.a, p.b - p.a, tl.PH); }
     if (p.type === 'intro' && G < .5) { const s = shown[0]; s.q = project(c, s.x, s.y); pin(g, s.q, tl.color, 15 * (1 - G * 2)); plate(g, s.q, s, s.k, tl.color); }
@@ -361,5 +372,5 @@ gl_FragColor=vec4(o,k);}` });
     }
   }
   async function warm(tl, t, w, span = 3) { await ready; for (let s = 0; s <= span; s += 1) if (t + s < tl.dur) { const { cam: c, p } = state(tl, t + s); soon(tl, p, t + s).forEach(p => p.get() || p.load()); if (c.globe && c.W > .04) GK.forEach(tile); if (globeA(c) < 1) needed(c, w).sort((a, b) => b.k - a.k).slice(0, 24).forEach(l => tile(l.key)); } }
-  const api = { get FW() { return FW; }, get FH() { return FH; }, SHAPES: Object.keys(SHAPES), shape, size, build, draw, settle, warm, ready, dist, pick, unproject, STYLES: Object.keys(STYLES), onload: null, onlost: null, get lost() { return lost; } }; return api;
+  const api = { get FW() { return FW; }, get FH() { return FH; }, SHAPES: Object.keys(SHAPES), shape, size, build, draw, avatar, settle, warm, ready, dist, pick, unproject, STYLES: Object.keys(STYLES), onload: null, onlost: null, get lost() { return lost; } }; return api;
 })();

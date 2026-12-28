@@ -1,5 +1,7 @@
+import ImageIO
 import Observation
 import SwiftUI
+import UIKit
 
 /// The few preferences the app has, kept in UserDefaults.
 @Observable
@@ -18,10 +20,45 @@ final class AppSettings {
     /// "tall", "square" or "wide", for new trips.
     var shape: String { didSet { defaults.set(shape, forKey: "shape") } }
 
+    /// The traveller's own photo, a small square JPEG shown in a circle above the vehicle on every trip's map and
+    /// video. Kept as a file next to the trips; nil when none is set.
+    var profilePhoto: Data? {
+        didSet {
+            if let profilePhoto { try? profilePhoto.write(to: Self.profileURL, options: .atomic) }
+            else { try? FileManager.default.removeItem(at: Self.profileURL) }
+        }
+    }
+
     @ObservationIgnored private let defaults: UserDefaults
+
+    private static var profileURL: URL {
+        let dir = URL.applicationSupportDirectory
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("profile-photo.jpg")
+    }
+
+    /// A picked photo made ready for the video: upright, centre-cropped to a square, 400 px, JPEG.
+    nonisolated static func profileJPEG(from data: Data) -> Data? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                  kCGImageSourceCreateThumbnailFromImageAlways: true,
+                  kCGImageSourceCreateThumbnailWithTransform: true,
+                  kCGImageSourceThumbnailMaxPixelSize: 900,
+              ] as CFDictionary) else { return nil }
+        let side = min(image.width, image.height)
+        guard side > 0, let square = image.cropping(to: CGRect(x: (image.width - side) / 2, y: (image.height - side) / 2,
+                                                               width: side, height: side)) else { return nil }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let out = UIGraphicsImageRenderer(size: CGSize(width: 400, height: 400), format: format).image { _ in
+            UIImage(cgImage: square).draw(in: CGRect(x: 0, y: 0, width: 400, height: 400))
+        }
+        return out.jpegData(compressionQuality: 0.85)
+    }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        profilePhoto = try? Data(contentsOf: Self.profileURL)
         appearance = Appearance(rawValue: defaults.string(forKey: "appearance") ?? "") ?? .system
         unit = defaults.string(forKey: "unit") ?? (Locale.current.measurementSystem == .metric ? "km" : "mi")
         shape = defaults.string(forKey: "shape") ?? "tall"

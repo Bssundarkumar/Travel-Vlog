@@ -29,6 +29,9 @@ final class RenderEngine {
     var message: String?
     var toast: EngineToast?
 
+    /// The traveller's photo, drawn above the vehicle in the preview and the video (see `setProfilePhoto`).
+    @ObservationIgnored private var profilePhoto: Data?
+
     @ObservationIgnored let webView: WKWebView
     /// Called with every edit the renderer makes to the shown trip.
     @ObservationIgnored var onTripChange: (@MainActor (UUID, TripDoc) -> Void)?
@@ -257,6 +260,19 @@ final class RenderEngine {
     }
 
     /// The journeys with distances, ready to paste as a caption.
+    /// Shows this photo (a square JPEG) in a circle above the vehicle, or none for nil. Kept across reloads.
+    func setProfilePhoto(_ data: Data?) {
+        guard data != profilePhoto else { return }
+        profilePhoto = data
+        guard isReady else { return } // sent when the page is ready
+        Task { await sendProfilePhoto() }
+    }
+
+    private func sendProfilePhoto() async {
+        let url: Any = profilePhoto.map { "data:image/jpeg;base64," + $0.base64EncodedString() } ?? NSNull()
+        _ = try? await run("TV.avatar(url)", ["url": url])
+    }
+
     func journeyList() async -> String { (try? await run("TV.journeyList()") as? String) ?? "" }
 
     // MARK: - Calling the page
@@ -319,6 +335,7 @@ final class RenderEngine {
             let w = waiters
             waiters = []
             w.forEach { $0.resume() }
+            if profilePhoto != nil { Task { await sendProfilePhoto() } }
             if reshowAfterReady, let id = loadedTripID, let doc = tripProvider?(id) {
                 reshowAfterReady = false
                 Task { await show(id, doc: doc) }

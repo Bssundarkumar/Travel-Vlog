@@ -18,6 +18,7 @@ struct TravelMapVideoApp: App {
                 .environment(router)
                 .tint(AppColors.accent)
                 .preferredColorScheme(settings.appearance.colorScheme)
+                .onChange(of: settings.profilePhoto, initial: true) { engine.setProfilePhoto(settings.profilePhoto) }
         }
     }
 }
