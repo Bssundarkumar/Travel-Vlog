@@ -122,7 +122,7 @@ final class NativeBridge: NSObject, WKScriptMessageHandlerWithReply {
     }
 
     /// Street addresses and named places for what the person typed, from Apple Maps. Needs a connection; no location permission.
-    /// The geocoder is best at full addresses, the local search at named places, so both run and the geocoder's answers come first.
+    /// The geocoder is best at full addresses, the local search at named places, so both run; which comes first depends on the text.
     private static func places(_ query: String) async throws -> [[String: Any]] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard q.count >= 3 else { return [] }
@@ -134,7 +134,9 @@ final class NativeBridge: NSObject, WKScriptMessageHandlerWithReply {
             return ((try? await MKLocalSearch(request: request).start().mapItems) ?? []).map { MapPlace($0) }
         }()
         var out: [[String: Any]] = [], seen: [CLLocation] = []
-        for place in await coded + found {
+        // a name (Buckingham Palace) finds the famous place first; an address (10 Downing Street) the geocoder's match
+        let byAddress = q.rangeOfCharacter(from: .decimalDigits) != nil
+        for place in byAddress ? await coded + found : await found + coded {
             let spot = place.location
             guard CLLocationCoordinate2DIsValid(spot.coordinate) else { continue }
             if let k = seen.firstIndex(where: { $0.distance(from: spot) < 60 }) { // same spot twice: keep the first, but a named place stays one
