@@ -216,15 +216,16 @@ final class RenderEngine {
 
     // MARK: - Video
 
-    /// Draws and encodes the MP4 (1080 × 1920, 1080 × 1080 or 1920 × 1080, 30 fps H.264, as before). Progress comes from
-    /// the renderer's real frame count. The screen stays awake meanwhile.
-    func makeVideo() async {
+    /// Draws and encodes the MP4 (H.264) in the trip's shape, at `resolution` pixels on the short side (1080, 1440
+    /// or 2160) and `fps` frames a second; a phone that can't make that size makes the next one down and says so.
+    /// Progress comes from the renderer's real frame count. The screen stays awake meanwhile.
+    func makeVideo(resolution: Int = 1080, fps: Int = 30) async {
         guard !export.isRendering else { return }
         message = nil
         export = .rendering(progress: 0, stage: "Getting ready")
         UIAccessibility.post(notification: .announcement, argument: "Making your video. Keep Travel Vlog open.")
         do {
-            let r = try await run("TV.makeVideo()", timeout: nil) as? [String: Any]
+            let r = try await run("TV.makeVideo(o)", ["o": ["res": resolution, "fps": fps]], timeout: nil) as? [String: Any]
             let ok = r?["ok"] as? Bool ?? false, text = r?["message"] as? String ?? ""
             if ok {
                 export = .finished

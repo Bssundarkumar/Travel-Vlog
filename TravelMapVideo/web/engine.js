@@ -3,7 +3,7 @@ const Engine = (() => {
   const T = THREE, R = Math.PI / 180, FOV = 30 * R;
   // Frame shapes. Sizes and positions were laid out for the tall 1080 x 1920 frame; Z shrinks type and prints on the
   // shorter frames, and yt / yb place things the same distance from the top or the bottom as on the tall frame.
-  const SHAPES = { tall: [1080, 1920], square: [1080, 1080], wide: [1920, 1080] };
+  const SHAPES = { tall: [1080, 1920], portrait: [1080, 1350], square: [1080, 1080], wide: [1920, 1080] }; // 9:16, 4:5, 1:1, 16:9
   let FW = 1080, FH = 1920, D = 1 / (2 * Math.tan(FOV / 2) * FW / FH), Z = 1;
   const yt = v => v * Z, yb = v => FH - (1920 - v) * Z;
   const TILT = .66, VT = .86; // map tilt, vehicle camera tilt (from straight down)
@@ -159,9 +159,9 @@ gl_FragColor=vec4(o,k);}` });
     const X0 = Math.min(...legs.map(l => l.x0)), X1 = Math.max(...legs.map(l => l.x1)), Y0 = Math.min(...legs.map(l => l.y0)), Y1 = Math.max(...legs.map(l => l.y1));
     const oW = cl(fit(X0, X1, Y0, Y1, 1.45, 1.75), minW((Y0 + Y1) / 2) * 1.3, 1.05), all = { x: (X0 + X1) / 2, y: (Y0 + Y1) / 2, W: oW, p: .1 };
     // timing
-    const pace = { quick: .72, normal: 1, slow: 1.35 }[trip.pace] || 1, dur = legs.map(l => cl(2.7 + 1.05 * Math.log2(1 + l.km / 120), 3, 8.5) * pace), dw = 1.15 * pace;
+    const pace = trip.speed || { quick: .72, normal: 1, slow: 1.35 }[trip.pace] || 1, dur = legs.map(l => cl(2.7 + 1.05 * Math.log2(1 + l.km / 120), 3, 8.5) * pace), dw = 1.15 * pace;
     const SH = 1.9 * pace, PH = 1.55 * pace, extra = s => s.pics?.length ? .75 + PH * s.pics.length : 0;
-    const room = 80 - 9 - dw * stops.length - stops.reduce((a, s) => a + extra(s), 0) - legs.reduce((a, l) => a + l.shots.length * SH * .85, 0), sum = dur.reduce((a, b) => a + b, 0), k = sum > room ? Math.max(.45, room / sum) : 1;
+    const room = Math.max(80, (trip.len || 0) + 10) - 9 - dw * stops.length - stops.reduce((a, s) => a + extra(s), 0) - legs.reduce((a, l) => a + l.shots.length * SH * .85, 0), sum = dur.reduce((a, b) => a + b, 0), k = sum > room ? Math.max(.45, room / sum) : 1;
     const ph = []; let t = 0; const push = (type, i, d) => { ph.push({ type, i, a: t, b: t += d }); };
     push('intro', 0, 3.4); stops.forEach((s, i) => { push('stop', i, (i ? dw : .6) + extra(s)); if (i < legs.length) push('leg', i, pacing(legs[i], dur[i] * k, SH)); }); push('outro', 0, 5.6);
     const cc = new Set(trip.stops.map(s => s.cc).filter(Boolean));

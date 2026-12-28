@@ -66,6 +66,7 @@ struct SettingsView: View {
                     }
                     SwiftUI.Picker("Video shape", selection: $settings.shape) {
                         Text("Tall (Reels, TikTok)").tag("tall")
+                        Text("4:5 (Instagram posts)").tag("portrait")
                         Text("Square").tag("square")
                         Text("Landscape (YouTube)").tag("wide")
                     }

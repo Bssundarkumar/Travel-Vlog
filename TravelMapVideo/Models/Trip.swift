@@ -38,6 +38,8 @@ struct TripDoc: Codable, Equatable {
     var captions: [String: String] = [:]
     var times: [String: Double] = [:]
     var credits: [String: String] = [:]
+    /// The video's length in seconds, when one was chosen; nil lets the pace decide.
+    var len: Double?
 
     init() {}
 
@@ -60,6 +62,7 @@ struct TripDoc: Codable, Equatable {
         captions = try c.decodeIfPresent([String: String].self, forKey: .captions) ?? [:]
         times = try c.decodeIfPresent([String: Double].self, forKey: .times) ?? [:]
         credits = try c.decodeIfPresent([String: String].self, forKey: .credits) ?? [:]
+        len = try c.decodeIfPresent(Double.self, forKey: .len)
         if stops.count < 2 { stops += Array(repeating: Stop(), count: 2 - stops.count) }
         normalizeModes()
     }

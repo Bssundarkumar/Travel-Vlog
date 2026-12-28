@@ -31,7 +31,7 @@ const sample = () => ({ title: 'Two weeks around the Med', unit: 'km', pace: 'no
 const KEY = 'travel-map-video:trip'; let trip, open = -1, routes = [], tl = null, now = 0, playing = false, locked = false, version = 0;
 const num = (x, m) => Number.isFinite(x) && Math.abs(x) <= m, str = (x, n = 80) => typeof x === 'string' ? x.slice(0, n) : '';
 const clean = t => ({ title: str(t.title, 60), unit: t.unit === 'mi' ? 'mi' : 'km', pace: ['quick', 'slow'].includes(t.pace) ? t.pace : 'normal', color: COLORS.some(c => c[0] === t.color) ? t.color : COLORS[0][0], sample: !!t.sample, face: !!t.face, built: !!t.built, recorded: !!t.recorded, shots: (Array.isArray(t.shots) ? t.shots : []).filter(s => typeof s?.id === 'string').slice(0, 30).map(s => ({ id: s.id, ...(num(s.at, 1e14) ? { at: s.at } : {}), ...(num(s.lat, 84) && num(s.lng, 180) ? { lat: s.lat, lng: s.lng } : {}) })),
-  style: Engine.STYLES.includes(t.style) ? t.style : 'classic', shape: Engine.SHAPES.includes(t.shape) ? t.shape : 'tall',
+  ...(num(t.len, 600) && t.len >= 10 ? { len: Math.round(t.len) } : {}), style: Engine.STYLES.includes(t.style) ? t.style : 'classic', shape: Engine.SHAPES.includes(t.shape) ? t.shape : 'tall',
   tracks: Object.fromEntries(Object.entries(t.tracks && typeof t.tracks === 'object' ? t.tracks : {}).filter(([k, v]) => Array.isArray(v?.path) && v.path.length >= 4 && v.path.length <= 4000 && v.path.every(Number.isFinite) && num(v.km, 4e4)).slice(0, 30).map(([k, v]) => [k, { path: v.path, km: v.km, ...(num(v.h, 1e4) ? { h: v.h } : {}) }])),
   captions: Object.fromEntries(Object.entries(t.captions && typeof t.captions === 'object' ? t.captions : {}).filter(([k, v]) => typeof v === 'string' && v.trim()).slice(0, 60).map(([k, v]) => [k, v.slice(0, 40)])),
   times: Object.fromEntries(Object.entries(t.times && typeof t.times === 'object' ? t.times : {}).filter(([k, v]) => num(v, 1e14)).slice(0, 200)),
@@ -281,15 +281,19 @@ async function changed(first) {
   for (const [k, p] of pics) p.caption = trip.captions?.[k] || '';
   const when = stops.map(s => Math.min(...(s.photos || []).map(k => trip.times?.[k]).filter(Boolean), Infinity)); put.forEach((o, i) => { const at = trip.shots[i].at; if (o.stop !== undefined && at && at < when[o.stop]) when[o.stop] = at; }); when.forEach((t, i) => { if (!isFinite(t)) when[i] = 0; });
   stops.forEach((s, i) => { const inp = $('d' + st.indexOf(s)); if (inp && document.activeElement !== inp) { const t = s.at || when[i]; inp.value = t ? ymd(t) : ''; inp.classList.toggle('auto', !s.atSet && !!t); } }); // show the dates worked out from photos
-  tl = Engine.build({ title: trip.title.trim() || 'My trip', unit: trip.unit, pace: trip.pace, color: trip.color, style: trip.style, shape: trip.shape, face: trip.face, stops: stops.map((s, i) => ({ ...s, at: s.at || when[i] || undefined, k: st.indexOf(s), sub: where(s), pics: [...(s.photos || []).map(k => pics.get(k)).filter(Boolean), ...auto[i]] })), legs }); tray(); fit();
+  const plan = { title: trip.title.trim() || 'My trip', unit: trip.unit, pace: trip.pace, color: trip.color, style: trip.style, shape: trip.shape, face: trip.face, stops: stops.map((s, i) => ({ ...s, at: s.at || when[i] || undefined, k: st.indexOf(s), sub: where(s), pics: [...(s.photos || []).map(k => pics.get(k)).filter(Boolean), ...auto[i]] })), legs };
+  tl = Engine.build(plan);
+  if (trip.len) { // a chosen length: the pace is scaled until the video fits it (the opening and the end card keep their 9 s)
+    let speed = 1; for (let n = 0; n < 4 && Math.abs(tl.dur - trip.len) > .25; n++) { speed = Math.max(.3, Math.min(3, speed * Math.max(1, trip.len - 9) / Math.max(1, tl.dur - 9))); tl = Engine.build({ ...plan, speed, len: trip.len }); } }
+  tray(); fit();
   if (first) { const p = tl.ph.find(p => p.type === 'leg' && p.i === Math.min(1, legs.length - 1)); now = p.a + (p.b - p.a) * .52; } now = Math.min(now, tl.dur - .01);
   $('sum').innerHTML = `${esc(Engine.dist(tl, tl.km))}<small>${fmt(tl.dur)} video</small>`; $('export').disabled = false; paint(); ping();
 }
 
 /* ---------- preview ---------- */
 const cv = $('cv'), PW = Math.min(720, Math.round(innerWidth < 860 ? 540 : 640) & ~1); Engine.size(cv, PW);
-// the preview follows the video's shape: tall, square or wide
-let shown = 'tall'; const pw = () => ({ tall: PW, square: Math.round(PW * 1.2) & ~1, wide: Math.round(PW * 1.6) & ~1 })[shown];
+// the preview follows the video's shape: tall, 4:5, square or wide
+let shown = 'tall'; const pw = () => ({ tall: PW, portrait: Math.round(PW * 1.1) & ~1, square: Math.round(PW * 1.2) & ~1, wide: Math.round(PW * 1.6) & ~1 })[shown];
 function fit() { const sh = trip.shape || 'tall'; if (sh === shown && cv.width === pw()) return; shown = sh; $('frame').dataset.shape = sh; Engine.size(cv, pw()); }
 let asked = false; const paint = () => { if (!asked && !locked) { asked = true; requestAnimationFrame(() => { asked = false; if (tl && !locked && !playing) frame(); }); } };
 function frame() { const miss = Engine.draw(cv, tl, now); $('seek').value = now / tl.dur * 1000; $('time').textContent = `${fmt(now)} / ${fmt(tl.dur)}`; tick(); return miss; }
@@ -361,11 +365,18 @@ async function moveStop(k, ll) {
 /* ---------- export ---------- */
 let retry = false;
 function say(s, again) { emit('message', { text: s || '', retry: !!again }); const m = $('msg'); m.textContent = s; m.hidden = !s; retry = !!again; if (again) { const b = document.createElement('button'); b.className = 'line'; b.textContent = 'Try again'; b.onclick = () => { say(''); again(); }; m.append(' ', b); } }
-let stop = false, file = null, url = null; const FPS = 30;
-const CODECS = ['avc1.640028', 'avc1.4d0028', 'avc1.42e028', 'avc1.640032', 'avc1.42001f'];
+let stop = false, file = null, url = null, FPS = 30, want = { res: 1080, fps: 30 };
+// H.264 High, Main and Baseline, at the level the size and frame rate need (4.0 is 1080p at 30 fps, 5.2 is 4K at 60 fps)
+const level = (w, h, fps) => { const mb = Math.ceil(w / 16) * Math.ceil(h / 16), r = mb * fps; return mb <= 8192 && r <= 245760 ? '28' : mb <= 8704 && r <= 522240 ? '2a' : mb <= 22080 && r <= 589824 ? '32' : mb <= 36864 && r <= 983040 ? '33' : '34'; };
+const codecs = (w, h, fps) => { const l = level(w, h, fps); return [`avc1.6400${l}`, `avc1.4d00${l}`, `avc1.42e0${l}`]; };
 // Every setting this device says it supports, best first. "Supported" is not a promise: an encoder can accept
 // frames and then never answer (the iOS Simulator does this with the High profile), so make() moves on when one stalls.
-async function picks() { const ok = []; if (!window.VideoEncoder) return ok; for (const [w, h, rate] of { tall: [[1080, 1920, 11e6], [720, 1280, 6e6]], square: [[1080, 1080, 8e6], [720, 720, 4e6]], wide: [[1920, 1080, 11e6], [1280, 720, 6e6]] }[trip.shape || 'tall']) for (const codec of CODECS) { const c = { codec, width: w, height: h, bitrate: rate, framerate: FPS, avc: { format: 'avc' } }; try { if ((await VideoEncoder.isConfigSupported(c)).supported) ok.push(c); } catch {} } return ok; }
+// The chosen size first (1080p, 1440p or 4K, by the short side), then the smaller ones, so a phone that can't make
+// the bigger video still makes one. The bit rate follows the number of pixels a second.
+async function picks() { const ok = []; if (!window.VideoEncoder) return ok; const [W, H] = { tall: [1080, 1920], portrait: [1080, 1350], square: [1080, 1080], wide: [1920, 1080] }[trip.shape || 'tall'];
+  for (const res of [2160, 1440, 1080, 720].filter(r => r <= want.res)) for (const fps of [...new Set([want.fps, 30])]) { const k = res / 1080, w = Math.round(W * k / 2) * 2, h = Math.round(H * k / 2) * 2, bitrate = Math.min(50e6, Math.round(w * h * fps * .18));
+    for (const codec of codecs(w, h, fps)) { const c = { codec, width: w, height: h, bitrate, framerate: fps, avc: { format: 'avc' } }; try { if ((await VideoEncoder.isConfigSupported(c)).supported) ok.push(c); } catch {} } }
+  return ok; }
 const CODEC = 'travel-map-video:codec'; // the encoder setting that last worked here, tried first next time
 const STALL = 6000; // ms an encoder may sit on a full queue, or on flush, before we try the next setting
 async function make() {
@@ -375,7 +386,7 @@ async function make() {
   try {
     const confs = await picks(); if (!confs.length) throw Error('codec');
     // Each setting that stalls costs 6 s, so the one that worked last time goes first (the largest size still wins).
-    let known = null; try { known = localStorage.getItem(CODEC); } catch {} confs.sort((a, b) => b.width * b.height - a.width * a.height || (b.codec === known) - (a.codec === known));
+    let known = null; try { known = localStorage.getItem(CODEC); } catch {} const prof = c => c.codec.slice(5, 7); confs.sort((a, b) => b.width * b.height - a.width * a.height || b.framerate - a.framerate || (prof(b) === known) - (prof(a) === known));
     await Promise.race([Promise.all([500, 600, 700].map(w => document.fonts.load(`${w} 40px "Barlow Condensed"`))), new Promise(r => setTimeout(r, 4000))]).catch(() => {});
     let conf;
     for (const c of confs) {
@@ -383,9 +394,9 @@ async function make() {
       catch (e) { if (e.message !== 'stall') throw e; console.warn('encoder stalled, trying the next setting', c); try { if (enc.state !== 'closed') enc.close(); } catch {} $('pct').textContent = '0%'; $('prog').style.setProperty('--p', '0%'); emit('progress', { p: 0, stage: 'Trying another video setting' }); }
     }
     if (!conf) throw Error('codec');
-    try { localStorage.setItem(CODEC, conf.codec); } catch {}
+    try { localStorage.setItem(CODEC, conf.codec.slice(5, 7)); } catch {} // the profile (High, Main or Baseline) that worked
     finish(T);
-    if (conf.width < Engine.FW) say(`This device can only make the smaller size, ${conf.width} × ${conf.height}.`);
+    const short = Math.min(conf.width, conf.height); if (short < want.res || conf.framerate < want.fps) say(`This iPhone made it at ${conf.width} × ${conf.height}, ${conf.framerate} frames per second: the larger setting isn't supported here.`);
   } catch (e) {
     if (e.message !== 'stopped') { console.error(e); say(e.message === 'codec' ? 'This iPhone can\'t make the video. Update to the latest iOS and try again.' : e.message === 'lost' ? 'The phone paused the drawing. Keep this page open and on screen, then try again.' : e.message === 'map' ? 'Part of the map didn\'t load. Check your connection and try again.' : 'The video stopped before it was finished. Close other apps or tabs and try again.'); }
     back();
@@ -396,6 +407,7 @@ async function draw(T, conf, keep) {
   let fail = null;
   const out = []; let size = 0; // pieces of the finished file; no second full copy in memory
   const onData = (d, pos) => { if (pos === size) { out.push(d.slice()); size += d.length; return; } let at = 0; for (const c of out) { const a = Math.max(pos, at), b = Math.min(pos + d.length, at + c.length); if (a < b) c.set(d.subarray(a - pos, b - pos), a - at); at += c.length; } if (pos + d.length > size) { out.push(d.slice(size - pos)); size = pos + d.length; } };
+  FPS = conf.framerate;
   const mux = new Mp4Muxer.Muxer({ target: new Mp4Muxer.StreamTarget({ onData }), video: { codec: 'avc', width: conf.width, height: conf.height, frameRate: FPS }, fastStart: 'in-memory' });
   const enc = new VideoEncoder({ output: (c, m) => mux.addVideoChunk(c, m), error: e => fail = e }); keep(enc); enc.configure(conf); Engine.size(cv, conf.width);
   window.nativeTilesWarm?.(Engine.plan(T, conf.width)); // close-up map tiles are fetched ahead, while the first frames are drawn
@@ -404,7 +416,7 @@ async function draw(T, conf, keep) {
     if (stop) throw Error('stopped'); if (fail) throw fail; const t = i / FPS;
     if (!await Engine.settle(T, t, conf.width, () => stop)) { if (stop) throw Error('stopped'); throw Error(Engine.lost ? 'lost' : 'map'); }
     if (i % 30 === 0) Engine.warm(T, t + 1, conf.width, 2); Engine.draw(cv, T, t);
-    const f = new VideoFrame(cv, { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS) }); enc.encode(f, { keyFrame: i % 60 === 0 }); f.close();
+    const f = new VideoFrame(cv, { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS) }); enc.encode(f, { keyFrame: i % (FPS * 2) === 0 }); f.close();
     const w0 = performance.now(); while (enc.encodeQueueSize > 3 && !fail) { if (stop) throw Error('stopped'); if (performance.now() - w0 > STALL) throw Error('stall'); await new Promise(r => setTimeout(r, 4)); }
     if (i % 6 === 0) { const p = i / N * 100, left = (performance.now() - t0) / (i + 1) * (N - i) / 1000; $('pct').textContent = Math.floor(p) + '%'; $('prog').style.setProperty('--p', p + '%'); if (i > 60) $('stage').textContent = `${left > 75 ? 'About ' + Math.ceil(left / 60) + ' min' : 'Less than ' + Math.max(10, Math.ceil(left / 10) * 10) + ' s'} left. Keep this screen open.`; emit('progress', { p, stage: i > 60 ? $('stage').textContent : 'Drawing your video. Keep this screen open.' }); await new Promise(r => setTimeout(r)); }
   }
@@ -460,7 +472,7 @@ window.TV = {
   playPreview() { if (!tl || locked) return false; if (!playing && now > 0 && !play.used) now = 0; play.used = 1; play(); return true; },
   pausePreview() { pause(); return true; },
   seek(t) { if (!tl) return false; pause(); play.used = 1; now = Math.max(0, Math.min(tl.dur - .01, +t || 0)); paint(); tick(true); return true; },
-  async makeVideo() { if (!tl) throw Error('Add at least two places first.'); await make(); return { ok: !!file, message: said() }; },
+  async makeVideo(o) { if (!tl) throw Error('Add at least two places first.'); want = { res: [1080, 1440, 2160].includes(o?.res) ? o.res : 1080, fps: o?.fps === 60 ? 60 : 30 }; await make(); return { ok: !!file, message: said() }; },
   cancel() { stop = true; return true; },
   async save() { if (!file) throw Error('Make the video first.'); await $('save').onclick(); return said(); },
   async share() { if (!file) throw Error('Make the video first.'); await $('share').onclick(); return said(); },

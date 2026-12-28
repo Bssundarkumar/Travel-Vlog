@@ -44,13 +44,16 @@ struct VideoStepView: View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
             Text("Video shape").font(.headline)
             SwiftUI.Picker("Video shape", selection: $doc.shape) {
-                Text("Tall").tag("tall")
-                Text("Square").tag("square")
-                Text("Landscape").tag("wide")
+                Text("9:16").tag("tall").accessibilityLabel("Tall, 9 by 16")
+                Text("4:5").tag("portrait").accessibilityLabel("Portrait, 4 by 5")
+                Text("1:1").tag("square").accessibilityLabel("Square")
+                Text("16:9").tag("wide").accessibilityLabel("Landscape, 16 by 9")
             }
             .pickerStyle(.segmented)
             Text(shapeNote).font(.footnote).foregroundStyle(.secondary)
         }
+
+        quality
 
         yourPhoto
 
@@ -61,7 +64,20 @@ struct VideoStepView: View {
                     .frame(minHeight: Spacing.touch)
                 optionPicker("Look", selection: $doc.style,
                              options: [("classic", "Classic"), ("cinematic", "Cinematic"), ("postcard", "Retro postcard"), ("minimal", "Minimal")])
+                VStack(alignment: .leading, spacing: Spacing.xs) {
+                    Text("Video length").font(.subheadline.weight(.semibold))
+                    SwiftUI.Picker("Video length", selection: $doc.len) {
+                        Text("Automatic").tag(Double?.none)
+                        ForEach([15.0, 30, 45, 60, 90], id: \.self) { Text("\(Int($0)) seconds").tag(Double?.some($0)) }
+                    }
+                    .pickerStyle(.menu)
+                    .frame(minHeight: Spacing.touch)
+                    Text(doc.len == nil ? "Set by the pace below and the number of places and photos."
+                                        : "The journeys and photos speed up or slow down to fit.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
                 optionPicker("Pace", selection: $doc.pace, options: [("quick", "Quick"), ("normal", "Normal"), ("slow", "Relaxed")])
+                    .disabled(doc.len != nil)
                 optionPicker("Distances", selection: $doc.unit, options: [("km", "Kilometres"), ("mi", "Miles")])
                 VStack(alignment: .leading, spacing: Spacing.xs) {
                     Text("Route colour").font(.subheadline.weight(.semibold))
@@ -88,14 +104,14 @@ struct VideoStepView: View {
 
         VStack(alignment: .leading, spacing: Spacing.xs) {
             Button {
-                Task { await engine.makeVideo() }
+                Task { await engine.makeVideo(resolution: settings.exportResolution, fps: settings.exportFPS) }
             } label: {
                 Label("Create Video", systemImage: "film").frame(maxWidth: .infinity, minHeight: Spacing.touch)
             }
             .primaryActionStyle()
             .disabled(!engine.state.ready || engine.export.isRendering)
             Text(engine.state.ready
-                 ? "About \(TripFormat.spokenDuration(engine.state.dur)) long, \(resolution), 30 frames per second."
+                 ? "About \(TripFormat.spokenDuration(engine.state.dur)) long, \(resolution), \(settings.exportFPS) frames per second."
                  : (engine.state.sum.isEmpty ? "Working out your route…" : engine.state.sum))
                 .font(.footnote)
                 .foregroundStyle(.secondary)
@@ -140,7 +156,7 @@ struct VideoStepView: View {
 
     private func failed(_ text: String) -> some View {
         MessageBanner(text: text, systemImage: "exclamationmark.triangle.fill", actionTitle: "Try Again",
-                      action: { Task { await engine.makeVideo() } })
+                      action: { Task { await engine.makeVideo(resolution: settings.exportResolution, fps: settings.exportFPS) } })
     }
 
     // MARK: - After making
@@ -198,6 +214,7 @@ struct VideoStepView: View {
 
     private var shapeNote: String {
         switch doc.shape {
+        case "portrait": return "4:5 fills the most space in Instagram and Facebook feeds."
         case "square": return "Square suits feeds on Instagram and Facebook."
         case "wide": return "Landscape suits YouTube and TVs."
         default: return "Tall suits Reels, TikTok, Shorts and Stories."
@@ -205,11 +222,41 @@ struct VideoStepView: View {
     }
 
     private var resolution: String {
-        switch doc.shape {
-        case "square": return "1080 × 1080"
-        case "wide": return "1920 × 1080"
-        default: return "1080 × 1920"
+        let k = Double(settings.exportResolution) / 1080
+        let (w, h): (Double, Double) = switch doc.shape {
+        case "square": (1080, 1080)
+        case "portrait": (1080, 1350)
+        case "wide": (1920, 1080)
+        default: (1080, 1920)
         }
+        return "\(Int((w * k / 2).rounded()) * 2) × \(Int((h * k / 2).rounded()) * 2)"
+    }
+
+    /// Size and frame rate of the video. Kept for every trip (Settings), since they depend on the phone, not the trip.
+    @ViewBuilder
+    private var quality: some View {
+        @Bindable var settings = settings
+        VStack(alignment: .leading, spacing: Spacing.xs) {
+            Text("Quality").font(.headline)
+            SwiftUI.Picker("Resolution", selection: $settings.exportResolution) {
+                Text("1080p").tag(1080)
+                Text("1440p").tag(1440)
+                Text("4K").tag(2160)
+            }
+            .pickerStyle(.segmented)
+            SwiftUI.Picker("Frame rate", selection: $settings.exportFPS) {
+                Text("30 fps").tag(30)
+                Text("60 fps").tag(60)
+            }
+            .pickerStyle(.segmented)
+            Text(qualityNote).font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    private var qualityNote: String {
+        let slower = Double(settings.exportResolution * settings.exportResolution) / (1080 * 1080) * Double(settings.exportFPS) / 30
+        return slower < 1.5 ? "1080p at 30 fps is right for Reels, TikTok and Shorts, and the quickest to make."
+            : "Takes about \(Int(slower.rounded())) times as long to make as 1080p at 30 fps, and makes a larger file. If this iPhone can't make it, you get the largest size it can."
     }
 
     private func optionPicker(_ title: String, selection: Binding<String>, options: [(String, String)]) -> some View {
