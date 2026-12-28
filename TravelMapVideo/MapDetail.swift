@@ -23,16 +23,19 @@ enum MapDetail {
 
     /// The Web Mercator tile z/x/y (the same scheme as the bundled tiles) as JPEG data, or nil. The page reads it as a
     /// plain file, travelmap://localhost/tile/z/x/y.jpg (see BundledFiles). A tile being fetched is fetched once.
-    static func tile(z: Int, x: Int, y: Int) async -> Data? {
-        guard (6...18).contains(z), x >= 0, y >= 0, x < 1 << z, y < 1 << z else { return nil }
-        let key = "\(z)_\(x)_\(y)"
+    /// `kind`: "satellite" (from level 6, below which the app has its own map), "hybrid" (satellite with roads and
+    /// names) or "standard" (the street map), both from level 0.
+    static func tile(z: Int, x: Int, y: Int, kind: String = "satellite") async -> Data? {
+        let kind = ["hybrid", "standard"].contains(kind) ? kind : "satellite"
+        guard ((kind == "satellite" ? 6 : 0)...18).contains(z), x >= 0, y >= 0, x < 1 << z, y < 1 << z else { return nil }
+        let key = "\(kind)_\(z)_\(x)_\(y)"
         if let hit = memory.object(forKey: key as NSString) { return hit as Data }
         return await inFlight.run(key) {
             let file = folder.appendingPathComponent(key + ".jpg")
             if let data = try? Data(contentsOf: file) { return keep(data, key) }
             await gate.enter()
             defer { Task { await gate.leave() } }
-            guard let data = await snapshot(z: z, x: x, y: y) else { return nil }
+            guard let data = await snapshot(z: z, x: x, y: y, kind: kind) else { return nil }
             try? data.write(to: file)
             return keep(data, key)
         }
@@ -42,7 +45,7 @@ enum MapDetail {
     /// the drawing rarely has to wait for one. A new list replaces the one being fetched; an empty list stops.
     /// Only while a video is being made: Apple's terms allow map data to be fetched and kept only temporarily, as
     /// the use needs it, so nothing is fetched before Make video is tapped and nothing is kept after the app quits.
-    @MainActor static func warm(_ keys: [String]) {
+    @MainActor static func warm(_ keys: [String], kind: String = "satellite") {
         warming?.cancel()
         let tiles = keys.prefix(900).compactMap { k -> (Int, Int, Int)? in
             let n = k.split(separator: "_").compactMap { Int($0) }
@@ -55,7 +58,7 @@ enum MapDetail {
                 var next = tiles.makeIterator(), running = 0
                 while !Task.isCancelled {
                     while running < 4, let (z, x, y) = next.next() {
-                        group.addTask { _ = await tile(z: z, x: x, y: y) }
+                        group.addTask { _ = await tile(z: z, x: x, y: y, kind: kind) }
                         running += 1
                     }
                     guard running > 0, await group.next() != nil else { break }
@@ -75,8 +78,8 @@ enum MapDetail {
     /// the logo falls in the margin, and the credit is drawn once on the video instead. The snapshot comes at the
     /// screen's scale whatever is asked, so the middle is redrawn at exactly `size` pixels. Only the snapshot itself
     /// runs on the main thread; cropping and JPEG encoding happen in the background.
-    private static func snapshot(z: Int, x: Int, y: Int) async -> Data? {
-        guard let cg = await snapshotImage(z: z, x: x, y: y) else { return nil }
+    private static func snapshot(z: Int, x: Int, y: Int, kind: String) async -> Data? {
+        guard let cg = await snapshotImage(z: z, x: x, y: y, kind: kind) else { return nil }
         let pad = 0.125, k = Double(cg.width) / (1 + 2 * pad), m = k * pad
         guard let middle = cg.cropping(to: CGRect(x: m, y: m, width: k, height: k).integral) else { return nil }
         let format = UIGraphicsImageRendererFormat()
@@ -88,13 +91,24 @@ enum MapDetail {
         return out.jpegData(compressionQuality: 0.85)
     }
 
-    @MainActor private static func snapshotImage(z: Int, x: Int, y: Int) async -> CGImage? {
+    @MainActor private static func snapshotImage(z: Int, x: Int, y: Int, kind: String) async -> CGImage? {
         let world = MKMapRect.world, side = world.size.width / Double(1 << z), pad = 0.125
         let options = MKMapSnapshotter.Options()
         options.mapRect = MKMapRect(x: world.origin.x + (Double(x) - pad) * side, y: world.origin.y + (Double(y) - pad) * side,
                                     width: side * (1 + 2 * pad), height: side * (1 + 2 * pad))
         options.size = CGSize(width: Double(size) * (1 + 2 * pad), height: Double(size) * (1 + 2 * pad))
-        options.preferredConfiguration = MKImageryMapConfiguration(elevationStyle: .flat)
+        switch kind {
+        case "hybrid":
+            let c = MKHybridMapConfiguration(elevationStyle: .flat)
+            c.pointOfInterestFilter = .excludingAll
+            options.preferredConfiguration = c
+        case "standard":
+            let c = MKStandardMapConfiguration(elevationStyle: .flat)
+            c.pointOfInterestFilter = .excludingAll
+            options.preferredConfiguration = c
+        default:
+            options.preferredConfiguration = MKImageryMapConfiguration(elevationStyle: .flat)
+        }
         options.traitCollection = UITraitCollection { $0.displayScale = 1; $0.userInterfaceStyle = .light }
         var shot = try? await MKMapSnapshotter(options: options).start()
         if shot == nil, !Task.isCancelled { shot = try? await MKMapSnapshotter(options: options).start() }

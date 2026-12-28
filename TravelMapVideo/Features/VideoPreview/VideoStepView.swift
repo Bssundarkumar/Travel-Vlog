@@ -53,6 +53,17 @@ struct VideoStepView: View {
             Text(shapeNote).font(.footnote).foregroundStyle(.secondary)
         }
 
+        VStack(alignment: .leading, spacing: Spacing.xs) {
+            Text("Map").font(.headline)
+            SwiftUI.Picker("Map", selection: $doc.map) {
+                Text("Satellite").tag("satellite")
+                Text("Hybrid").tag("hybrid")
+                Text("Map").tag("standard")
+            }
+            .pickerStyle(.segmented)
+            Text(mapNote).font(.footnote).foregroundStyle(.secondary)
+        }
+
         quality
 
         yourPhoto
@@ -250,6 +261,14 @@ struct VideoStepView: View {
             }
             .pickerStyle(.segmented)
             Text(qualityNote).font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    private var mapNote: String {
+        switch doc.map {
+        case "hybrid": return "Satellite pictures with roads and place names, from Apple Maps. Needs a connection."
+        case "standard": return "The street map, from Apple Maps. Needs a connection; without one the satellite map is used."
+        default: return "Satellite pictures of the whole Earth, with Apple Maps close-ups in towns."
         }
     }
 
