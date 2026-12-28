@@ -457,7 +457,6 @@ window.TV = {
   async buildFromPhotos() { say(''); const before = trip; await watch($('build'), () => pickInto('buildfiles', 400)); return { built: trip !== before && trip.built, message: said() }; },
   async fromRecording() { say(''); const t = await fromTrack(await window.nativeRec.points().catch(() => [])); if (!t) return { built: false, message: 'There isn\'t a journey in this recording yet: it needs at least two places more than 15 km apart.' };
     trip = { ...trip, sample: false, built: false, recorded: true, title: t.title.slice(0, 60), stops: t.stops, modes: t.modes, tracks: { ...t.tracks }, shots: [] }; open = -1; now = .5; fields(); list(); await changed(); return { built: true, message: '' }; },
-  prefetch() { if (tl && !locked) window.nativeTilesWarm?.(Engine.plan(tl, Engine.FW), true); return true; }, // the video's close-up map, before Make video is tapped
   playPreview() { if (!tl || locked) return false; if (!playing && now > 0 && !play.used) now = 0; play.used = 1; play(); return true; },
   pausePreview() { pause(); return true; },
   seek(t) { if (!tl) return false; pause(); play.used = 1; now = Math.max(0, Math.min(tl.dur - .01, +t || 0)); paint(); tick(true); return true; },
@@ -473,6 +472,7 @@ window.TV = {
     for (const id of await idb('readonly', o => o.getAllKeys(), 'thumbs') || []) if (!k.has(id)) idb('readwrite', o => o.delete(id), 'thumbs'); return n; },
   legacy() { try { const t = JSON.parse(legacyText); return valid(t) && !t.sample ? clean(t) : null; } catch { return null; } }
 };
+window.TVTest = { options, placeShots, plan }; // for tests/web_placement_test.py
 if (hot?.ready) hot.ready(boot); else boot(hot?.data);
 emit('ready', { version: window.TV.version });
 }

@@ -15,6 +15,9 @@ final class TripStore {
     @ObservationIgnored private let folder: URL
     @ObservationIgnored private var pendingSaves: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private let log = Logger(subsystem: "TravelVlog", category: "TripStore")
+    /// Files are written here, one at a time and in order, so encoding a trip with long recorded routes never
+    /// holds up the screen.
+    @ObservationIgnored private let disk = DispatchQueue(label: "TravelVlog.TripStore", qos: .utility)
 
     init(folder: URL? = nil) {
         self.folder = folder ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -60,7 +63,8 @@ final class TripStore {
         pendingSaves[id]?.cancel()
         pendingSaves[id] = nil
         trips.removeAll { $0.id == id }
-        try? FileManager.default.removeItem(at: file(id))
+        let url = file(id)
+        disk.async { try? FileManager.default.removeItem(at: url) } // after any write still queued for it
     }
 
     /// Deletes every trip that could be read. Files that could not be read are left alone.
@@ -80,6 +84,7 @@ final class TripStore {
             if let t = trip(id) { write(t) }
         }
         pendingSaves.removeAll()
+        disk.sync {} // the app may be suspended next, so finish writing first
     }
 
     // MARK: - Files
@@ -115,12 +120,15 @@ final class TripStore {
     }
 
     private func write(_ trip: Trip) {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        do {
-            try encoder.encode(trip).write(to: file(trip.id), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-        } catch {
-            log.error("Could not save trip: \(error.localizedDescription, privacy: .public)")
+        let url = file(trip.id), log = log
+        disk.async {
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            do {
+                try encoder.encode(trip).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            } catch {
+                log.error("Could not save trip: \(error.localizedDescription, privacy: .public)")
+            }
         }
     }
 }

@@ -1,5 +1,4 @@
 import MapKit
-import Network
 import UIKit
 
 /// Close-up map for journeys inside a town: Apple Maps satellite tiles past the bundled map's level 5, and routes that
@@ -21,15 +20,6 @@ enum MapDetail {
     }()
     private static let inFlight = InFlight()
     @MainActor private static var warming: Task<Void, Never>?
-    /// Whether the connection is Wi-Fi or similar, or mobile data (or a phone's hotspot).
-    private static let network: NWPathMonitor = {
-        let m = NWPathMonitor()
-        m.start(queue: .global(qos: .utility))
-        return m
-    }()
-
-    /// Starts watching the connection, so the first `warm(_:ahead:)` already knows what it is.
-    static func start() { _ = network }
 
     /// The Web Mercator tile z/x/y (the same scheme as the bundled tiles) as JPEG data, or nil. The page reads it as a
     /// plain file, travelmap://localhost/tile/z/x/y.jpg (see BundledFiles). A tile being fetched is fetched once.
@@ -50,12 +40,11 @@ enum MapDetail {
 
     /// Fetches these tiles ("z_x_y", in the order they will be drawn) ahead of a video export, a few at a time, so
     /// the drawing rarely has to wait for one. A new list replaces the one being fetched; an empty list stops.
-    /// `ahead`: fetched before the export was asked for (the Video step is open). On mobile data only the first
-    /// tiles are then fetched, so just looking at the step doesn't use a lot of data.
-    @MainActor static func warm(_ keys: [String], ahead: Bool = false) {
+    /// Only while a video is being made: Apple's terms allow map data to be fetched and kept only temporarily, as
+    /// the use needs it, so nothing is fetched before Make video is tapped and nothing is kept after the app quits.
+    @MainActor static func warm(_ keys: [String]) {
         warming?.cancel()
-        let path = network.currentPath, frugal = ahead && (path.status != .satisfied || path.isExpensive || path.isConstrained)
-        let tiles = keys.prefix(frugal ? 60 : 900).compactMap { k -> (Int, Int, Int)? in
+        let tiles = keys.prefix(900).compactMap { k -> (Int, Int, Int)? in
             let n = k.split(separator: "_").compactMap { Int($0) }
             return n.count == 3 ? (n[0], n[1], n[2]) : nil
         }
