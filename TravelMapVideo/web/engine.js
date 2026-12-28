@@ -54,12 +54,17 @@ const Engine = (() => {
   // fetched on demand when there is a connection; a tile that can't be had is left out for the session and the level
   // below stands in for it, so the map is never empty and an export never waits on it.
   const DZ = 17, dead = new Set(), detail = () => !!window.nativeTile && navigator.onLine !== false;
-  const avail = (a, X, Y) => a <= 5 ? have.has(`${a}_${X}_${Y}`) : detail() && !dead.has(`${a}_${X}_${Y}`);
+  // The map type: the bundled NASA satellite map with Apple Maps close-ups, or, when there is a connection, Apple Maps
+  // at every level as satellite with labels ("hybrid") or the standard street map. Offline, the satellite map stands in.
+  let kind = 'satellite';
+  const styled = () => kind !== 'satellite' && detail(), fromApple = a => a > 5 || styled();
+  function setKind(k) { k = ['hybrid', 'standard'].includes(k) ? k : 'satellite'; if (k === kind) return; kind = k; for (const t of tiles.values()) if (t.ok) { t.tex.dispose(); t.mesh.material.dispose(); } tiles.clear(); dead.clear(); }
+  const avail = (a, X, Y) => !fromApple(a) ? have.has(`${a}_${X}_${Y}`) : detail() && !dead.has(`${a}_${X}_${Y}`);
   let used = false, apple = false; // whether this frame, and this trip so far, drew an Apple Maps tile, for the credits
   // base64 to a Blob by the browser's own decoder: a JavaScript loop over a 4 MB pack held up drawing for a moment
   const blob = (b, type) => fetch(`data:${type};base64,${b}`).then(r => r.blob());
   async function pack(key) {
-    if (+key.split('_')[0] > 5) { const [z, x, y] = key.split('_').map(Number); let b = await window.nativeTile(z, x, y).catch(() => null); if (!b) { await new Promise(r => setTimeout(r, 600)); b = await window.nativeTile(z, x, y); } if (!b) throw Error('no tile'); return b; }
+    if (fromApple(+key.split('_')[0])) { const [z, x, y] = key.split('_').map(Number); let b = await window.nativeTile(z, x, y, kind).catch(() => null); if (!b) { await new Promise(r => setTimeout(r, 600)); b = await window.nativeTile(z, x, y, kind); } if (!b) throw Error('no tile'); return b; }
     const n = have.get(key);
     if (!packs.has(n)) packs.set(n, fetch(`t/${n}.json`).then(r => { if (!r.ok) throw Error(r.status); return r.json(); }).then(async a => new Map(await Promise.all(a.map(async ([k, b]) => [k, await blob(b, 'image/webp')])))).catch(e => { packs.delete(n); throw e; }));
     return (await packs.get(n)).get(key);
@@ -69,8 +74,8 @@ const Engine = (() => {
     t = { used: ++tick, ok: false }; tiles.set(key, t);
     t.wait = pack(key).then(b => createImageBitmap(b)).then(im => {
       const x = new T.Texture(im); x.flipY = false; x.anisotropy = 8; x.minFilter = T.LinearMipmapLinearFilter; x.needsUpdate = true; x.onUpdate = () => { im.close(); x.onUpdate = null; };
-      t.tex = x; t.mesh = new T.Mesh(quad, mat(x, +key.split('_')[0] > 5)); t.mesh.frustumCulled = false; t.ok = true; api.onload?.();
-    }).catch(() => { if (+key.split('_')[0] > 5) { dead.add(key); tiles.delete(key); api.onload?.(); return; } t.fail = (t.fail || 0) + 1; setTimeout(() => tiles.get(key) === t && tiles.delete(key), 1500 * t.fail); });
+      t.tex = x; t.mesh = new T.Mesh(quad, mat(x, fromApple(+key.split('_')[0]))); t.mesh.frustumCulled = false; t.ok = true; api.onload?.();
+    }).catch(() => { if (fromApple(+key.split('_')[0])) { dead.add(key); tiles.delete(key); api.onload?.(); return; } t.fail = (t.fail || 0) + 1; setTimeout(() => tiles.get(key) === t && tiles.delete(key), 1500 * t.fail); });
     return t;
   }
   function trim(keep) {
@@ -82,7 +87,7 @@ const Engine = (() => {
     const top = FH / FW / 2, q = [ground(c, -.5, top), ground(c, .5, top), ground(c, -.5, -top), ground(c, .5, -top)];
     const x0 = Math.min(...q.map(a => a[0])), x1 = Math.max(...q.map(a => a[0])), y0 = Math.min(...q.map(a => a[1])), y1 = Math.max(...q.map(a => a[1]));
     // bundled tiles are 2048 px; detail tiles are 512 px, so they are two levels further in for the same sharpness
-    const L5 = Math.log2(w / c.W / 2048 * .72), lv = L5 > 5 && detail() ? Math.max(5, Math.log2(w / c.W / 512 * .72)) : L5, K = cl(Math.ceil(lv), 0, detail() ? DZ : 5), list = new Map(); // the sharper level fades in over the one below
+    const L5 = Math.log2(w / c.W / 2048 * .72), lv = (L5 > 5 || styled()) && detail() ? Math.max(styled() ? 0 : 5, Math.log2(w / c.W / 512 * .72)) : L5, K = cl(Math.ceil(lv), 0, detail() ? DZ : 5), list = new Map(); // the sharper level fades in over the one below
     list.K = K; list.a = K ? ss(0, .4, lv - K + 1) : 1;
     for (const k of new Set([0, Math.min(5, K), Math.max(0, K - 1), K])) { const n = 2 ** k;
       for (let y = Math.max(0, Math.floor(y0 * n)); y <= Math.min(n - 1, Math.floor(y1 * n)); y++) for (let x = Math.floor(x0 * n); x <= Math.floor(x1 * n); x++) {
@@ -93,7 +98,7 @@ const Engine = (() => {
   }
   function drawMap(c, w) {
     const L = needed(c, w); map.clear(); let miss = 0; used = false;
-    for (const { key, k, X, Y, n } of L) { const t = tile(key); if (!t.ok) { miss++; continue; } if (k > 5) used = apple = true;
+    for (const { key, k, X, Y, n } of L) { const t = tile(key); if (!t.ok) { miss++; continue; } if (fromApple(k)) used = apple = true;
       const m = t.mesh.parent ? new T.Mesh(quad, t.mesh.material) : t.mesh; m.frustumCulled = false; m.renderOrder = k; m.material.uniforms.a.value = k === L.K ? L.a : 1; m.position.set(((X + .5) / n - c.x) / c.W, -((Y + .5) / n - c.y) / c.W, 0); m.scale.set(1.0015 / n / c.W, 1.0015 / n / c.W, 1); map.add(m); }
     mcam.position.set(0, -D * Math.sin(c.p), D * Math.cos(c.p)); mcam.up.set(0, 1, 0); mcam.lookAt(0, 0, 0);
     ren.setViewport(0, 0, gl.width, gl.height); ren.setScissorTest(false); ren.setClearColor('#0d2c52', 1); ren.clear(); ren.render(map, mcam);
@@ -103,9 +108,9 @@ const Engine = (() => {
 
   /* ---------- globe for the opening ---------- */
   const gs = new T.Scene(), gcam = new T.OrthographicCamera(-.5, .5, .5, -.5, 0, 2), white = new T.DataTexture(new Uint8Array([13, 44, 82, 255]), 1, 1); white.needsUpdate = true;
-  const gm = new T.ShaderMaterial({ transparent: true, depthTest: false, uniforms: { m: { value: [white, white, white, white] }, c: { value: new T.Vector2() }, fr: { value: new T.Vector2(1080, 1920) }, R: { value: 430 }, k: { value: 1 }, g: { value: GAIN }, ...TONE },
+  const gm = new T.ShaderMaterial({ transparent: true, depthTest: false, uniforms: { m: { value: [white, white, white, white] }, raw: { value: 0 }, c: { value: new T.Vector2() }, fr: { value: new T.Vector2(1080, 1920) }, R: { value: 430 }, k: { value: 1 }, g: { value: GAIN }, ...TONE },
     vertexShader: 'varying vec2 u;void main(){u=uv-.5;gl_Position=vec4(position.xy*2.,0.,1.);}',
-    fragmentShader: `varying vec2 u;uniform sampler2D m[4];uniform vec2 c,fr;uniform float R,k,g;${GRADE}
+    fragmentShader: `varying vec2 u;uniform sampler2D m[4];uniform vec2 c,fr;uniform float R,k,g,raw;${GRADE}
 float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 void main(){vec2 p=u*fr;float r=length(p)/R;vec3 o=mix(vec3(.008,.03,.07),vec3(.03,.09,.17),1.-abs(u.y)*1.6);
 vec2 q=floor(p/9.);float s=h(q);if(s>.9965)o+=smoothstep(3.2,.4,length(fract(p/9.)*9.-4.5))*(s-.9965)*240.;
@@ -113,14 +118,14 @@ o+=vec3(.16,.42,.75)*exp(-max(r-1.,0.)*9.)*.9;float e=smoothstep(1.,1.-2./R,r);
 if(r<1.){vec2 d=p/R;float z=sqrt(max(0.,1.-dot(d,d))),y=d.y*cos(c.y)+z*sin(c.y),w=z*cos(c.y)-d.y*sin(c.y);
 float lon=c.x+atan(d.x,w),lat=asin(clamp(y,-1.,1.));vec2 t=vec2(fract(lon/6.2831853+.5),.5-log(tan(.7853982+clamp(lat,-1.47,1.47)*.5))/6.2831853);t.y=clamp(t.y,.001,.999);
 vec2 f=t*2.,i=min(floor(f),1.);f=f-i;vec3 a=i.y<.5?(i.x<.5?texture2D(m[0],f).rgb:texture2D(m[1],f).rgb):(i.x<.5?texture2D(m[2],f).rgb:texture2D(m[3],f).rgb);
-a=1.-exp(-a*a*g*1.25-a*g*.62);float n=mix(1.,.42+.62*pow(z,.55),clamp(1500./R-.4,0.,1.));a*=n;a+=vec3(.22,.5,.85)*pow(1.-z,3.)*.75*clamp(1500./R-.4,0.,1.);o=mix(o,grade(a),e);}
+if(raw<.5)a=1.-exp(-a*a*g*1.25-a*g*.62);float n=mix(1.,.42+.62*pow(z,.55),clamp(1500./R-.4,0.,1.));a*=n;a+=vec3(.22,.5,.85)*pow(1.-z,3.)*.75*clamp(1500./R-.4,0.,1.);o=mix(o,grade(a),e);}
 gl_FragColor=vec4(o,k);}` });
   const gq = new T.Mesh(new T.PlaneGeometry(1, 1), gm); gq.frustumCulled = false; gs.add(gq);
   const GK = ['1_0_0', '1_1_0', '1_0_1', '1_1_1'], globeA = c => c.globe ? ss(Math.log(.045), Math.log(.12), Math.log(c.W)) : 0;
   const globeR = c => FW / (c.W * 2 * Math.PI * Math.cos(latOf(c.y))), latOf = y => Math.atan(Math.sinh(Math.PI * (1 - 2 * y)));
   function drawGlobe(c, a) {
     let miss = 0; GK.forEach((k, i) => { const t = tile(k); if (t.ok) { if (t.tex.minFilter !== T.LinearFilter) { t.tex.minFilter = T.LinearFilter; t.tex.needsUpdate = false; } gm.uniforms.m.value[i] = t.tex; } else { miss++; gm.uniforms.m.value[i] = white; } });
-    gm.uniforms.c.value.set((c.x - .5) * 2 * Math.PI, latOf(c.y)); gm.uniforms.R.value = globeR(c); gm.uniforms.k.value = a; ren.setViewport(0, 0, gl.width, gl.height); ren.setScissorTest(false); ren.render(gs, gcam); return miss;
+    gm.uniforms.raw.value = styled() ? 1 : 0; gm.uniforms.c.value.set((c.x - .5) * 2 * Math.PI, latOf(c.y)); gm.uniforms.R.value = globeR(c); gm.uniforms.k.value = a; ren.setViewport(0, 0, gl.width, gl.height); ren.setScissorTest(false); ren.render(gs, gcam); return miss;
   }
   function onGlobe(c, x, y) { const R0 = globeR(c), a = latOf(c.y), b = latOf(y), l = (x - c.x) * 2 * Math.PI, z = Math.sin(a) * Math.sin(b) + Math.cos(a) * Math.cos(b) * Math.cos(l); return z < .04 ? null : [FW / 2 + R0 * Math.cos(b) * Math.sin(l), FH / 2 - R0 * (Math.cos(a) * Math.sin(b) - Math.sin(a) * Math.cos(b) * Math.cos(l))]; }
 
@@ -142,7 +147,7 @@ gl_FragColor=vec4(o,k);}` });
     return `${a.getUTCDate()}–${f(b, { day: 'numeric', month: 'long', year: 'numeric' })}`; };
   const dayOf = (s, t0) => s.at && t0 ? `Day ${Math.floor(s.at / 864e5) - Math.floor(t0 / 864e5) + 1} · ${new Date(s.at).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })}` : '';
   function build(trip) { // {title, unit, pace, color, shape, stops:[{name,sub,lng,lat,at}], legs:[{mode,path,km,hours}]}
-    shape(trip.shape); apple = false; const stops = [], legs = []; let off = 0;
+    shape(trip.shape); setKind(trip.map); apple = false; const stops = [], legs = []; let off = 0;
     trip.legs.forEach((l, i) => {
       const xs = [], ys = [], ds = [0], p = l.path; let sh = i ? Math.round(legs[i - 1].xs.at(-1) - mx(p[0])) : 0;
       for (let j = 0; j < p.length; j += 2) { xs.push(mx(p[j]) + sh); ys.push(my(p[j + 1])); if (j) ds.push(ds.at(-1) + Math.hypot(xs.at(-1) - xs.at(-2), ys.at(-1) - ys.at(-2))); }
@@ -308,7 +313,7 @@ gl_FragColor=vec4(o,k);}` });
     const n = tl.km * ss(.38, .66, u); fitText(g, dist(tl, tl.km), 700, 220, 960); g.fillText(dist(tl, n), 0, Y(1460));
     const pl = (n, a, b = a + 's') => `${n} ${n === 1 ? a : b}`, places = new Set(tl.stops.map(s => s.name)).size, bits = [pl(places, 'place'), pl(tl.legs.length, 'journey')]; if (tl.countries > 1) bits.splice(1, 0, pl(tl.countries, 'country', 'countries')); g.font = F(500, 58); g.fillText(bits.join('   ·   '), 0, Y(1552));
     const line = [tl.dates, tl.stats?.line].filter(Boolean).join('   ·   '); if (line) { g.globalAlpha = k * ss(.5, .62, u); fitText(g, line, 500, 42, 960, 26); g.fillText(line, 0, Y(1628)); g.globalAlpha = k; }
-    g.font = F(500, 32); g.fillStyle = 'rgba(255,255,255,.75)'; g.fillText(apple ? 'Satellite map: NASA Earth Observatory, Blue Marble; Apple Maps' : 'Satellite map: NASA Earth Observatory, Blue Marble', 0, Y(1720)); g.restore();
+    g.font = F(500, 32); g.fillStyle = 'rgba(255,255,255,.75)'; g.fillText(styled() ? 'Map: Apple Maps' : apple ? 'Satellite map: NASA Earth Observatory, Blue Marble; Apple Maps' : 'Satellite map: NASA Earth Observatory, Blue Marble', 0, Y(1720)); g.restore();
   }
 
 
@@ -375,7 +380,7 @@ gl_FragColor=vec4(o,k);}` });
   }
   // Every Apple Maps tile the whole video will need, in the order it needs them, so the app can fetch them ahead of
   // the drawing instead of the export stopping to wait for each one.
-  function plan(tl, w) { const keys = new Set(); if (!detail() || !have) return []; for (let t = 0; t < tl.dur && keys.size < 900; t += .1) { const { cam: c } = state(tl, t); if (globeA(c) < 1) for (const l of needed(c, w)) if (l.k > 5) keys.add(l.key); } return [...keys]; }
+  function plan(tl, w) { const keys = new Set(); if (!detail() || !have) return []; for (let t = 0; t < tl.dur && keys.size < 900; t += .1) { const { cam: c } = state(tl, t); if (globeA(c) < 1) for (const l of needed(c, w)) if (fromApple(l.k)) keys.add(l.key); } return [...keys]; }
   async function warm(tl, t, w, span = 3) { await ready; for (let s = 0; s <= span; s += 1) if (t + s < tl.dur) { const { cam: c, p } = state(tl, t + s); soon(tl, p, t + s).forEach(p => p.get() || p.load()); if (c.globe && c.W > .04) GK.forEach(tile); if (globeA(c) < 1) needed(c, w).sort((a, b) => b.k - a.k).slice(0, 24).forEach(l => tile(l.key)); } }
-  const api = { get FW() { return FW; }, get FH() { return FH; }, SHAPES: Object.keys(SHAPES), shape, size, build, draw, avatar, settle, warm, plan, ready, dist, pick, unproject, STYLES: Object.keys(STYLES), onload: null, onlost: null, get lost() { return lost; } }; return api;
+  const api = { get kind() { return kind; }, get FW() { return FW; }, get FH() { return FH; }, SHAPES: Object.keys(SHAPES), shape, size, build, draw, avatar, settle, warm, plan, ready, dist, pick, unproject, STYLES: Object.keys(STYLES), onload: null, onlost: null, get lost() { return lost; } }; return api;
 })();

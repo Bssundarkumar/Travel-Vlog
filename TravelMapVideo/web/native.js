@@ -15,8 +15,8 @@
     window.nativePlaces = q => call({ op: 'places', q }); // Apple Maps; rejects when offline
     // An Apple Maps satellite tile as a 512 px JPEG Blob, or null; needs a connection. It comes as a plain file from the
     // app (BundledFiles), not as base64 text through the bridge, which took encoding, copying and decoding per tile.
-    window.nativeTile = (z, x, y) => fetch(`tile/${z}/${x}/${y}.jpg`).then(r => r.ok ? r.blob() : null);
-    window.nativeTilesWarm = keys => call({ op: 'tiles-warm', keys }).catch(() => {}); // fetches these tiles ahead, newest list wins; [] stops
+    window.nativeTile = (z, x, y, kind = 'satellite') => fetch(`tile/${z}/${x}/${y}.jpg?map=${kind}`).then(r => r.ok ? r.blob() : null);
+    window.nativeTilesWarm = (keys, map = 'satellite') => call({ op: 'tiles-warm', keys, map }).catch(() => {}); // fetches these tiles ahead, newest list wins; [] stops
     window.nativeRoute = ({ a, b, how }) => call({ op: 'route', a: [a.lat, a.lng], b: [b.lat, b.lng], how }); // { path: [lng, lat, ...], km } along the streets, or null
     window.nativeLookAround = p => call({ op: 'lookaround', lat: p.lat, lng: p.lng }); // { data: base64 JPEG, credit } or null where Look Around has no imagery
     window.nativeSpot = p => call({ op: 'spot', lat: p.lat, lng: p.lng }); // { name, area, cc, country } of the sight or street there, from Apple Maps, or null

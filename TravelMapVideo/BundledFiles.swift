@@ -19,7 +19,8 @@ final class BundledFiles: NSObject, WKURLSchemeHandler {
         if parts.count == 4, parts[0] == "tile", let z = Int(parts[1]), let x = Int(parts[2]), let y = Int(parts[3].replacingOccurrences(of: ".jpg", with: "")) {
             let id = ObjectIdentifier(task)
             Task { @MainActor in
-                let data = await MapDetail.tile(z: z, x: x, y: y)
+                let kind = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "map" }?.value ?? "satellite"
+                let data = await MapDetail.tile(z: z, x: x, y: y, kind: kind)
                 guard self.stopped.remove(id) == nil else { return }
                 self.respond(task, url: url, data: data, type: "image/jpeg")
             }
