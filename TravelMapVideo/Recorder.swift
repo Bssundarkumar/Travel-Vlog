@@ -5,12 +5,14 @@ import Foundation
 /// real route. Points go straight to a file ("seconds,lat,lng,altitude" per line; the altitude, in metres above sea level,
 /// is left out when the GPS can't tell it within 30 m), so nothing is lost if iOS ends the app;
 /// recording picks up again the next time the app opens. Times are local wall-clock seconds, like photo times.
+/// The Apple Watch app uses this same file, so a journey recorded on the watch reaches the iPhone in the same format
+/// (see PhoneLink and WatchLink).
 @MainActor
 final class Recorder: NSObject, CLLocationManagerDelegate {
     static let shared = Recorder()
 
     private let manager = CLLocationManager()
-    private let file = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    let file = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("trip-track.csv")
     private var last: CLLocation?
     private var count = 0
@@ -27,7 +29,10 @@ final class Recorder: NSObject, CLLocationManagerDelegate {
 
     /// What is being recorded, chosen when it starts: "road" (a trip by any means), "hike" or "bike". A hike or a ride
     /// keeps the finer GPS throughout and makes every journey on foot or by bicycle (see fromTrack in web/app.js).
-    var kind: String { UserDefaults.standard.string(forKey: "recordingKind") ?? "road" }
+    var kind: String { borrowed?.kind ?? UserDefaults.standard.string(forKey: "recordingKind") ?? "road" }
+    /// A journey from the Apple Watch that `points()` and `kind` read while a trip is made from it, instead of this
+    /// device's own recording, which stays as it is.
+    private var borrowed: (url: URL, kind: String)?
     private var outdoors: Bool { kind == "hike" || kind == "bike" }
     private var waiting: CheckedContinuation<Void, Never>?
 
@@ -38,8 +43,10 @@ final class Recorder: NSObject, CLLocationManagerDelegate {
         manager.delegate = self
         manager.activityType = .otherNavigation
         setFine(false)
+        #if os(iOS)
         manager.pausesLocationUpdatesAutomatically = false
         manager.showsBackgroundLocationIndicator = true
+        #endif
         reload()
         if isOn { begin() }                   // the app was ended while recording: carry on
     }
@@ -82,13 +89,17 @@ final class Recorder: NSObject, CLLocationManagerDelegate {
     /// Every point so far, flat: [seconds, lat, lng, altitude, seconds, lat, lng, altitude, ...], with `noAltitude` where
     /// it isn't known (also for recordings made before altitudes were kept).
     func points() -> [Double] {
-        guard let text = try? String(contentsOf: file, encoding: .utf8) else { return [] }
+        guard let text = try? String(contentsOf: borrowed?.url ?? file, encoding: .utf8) else { return [] }
         return text.split(separator: "\n").flatMap { line -> [Double] in
             let v = line.split(separator: ",", omittingEmptySubsequences: false).map { Double($0) }
             guard v.count >= 3, let t = v[0], let lat = v[1], let lng = v[2] else { return [] }
             return [t, lat, lng, (v.count > 3 ? v[3] : nil) ?? Self.noAltitude]
         }
     }
+
+    /// Makes `points()` and `kind` read another recording (a journey from the Apple Watch) until `release()`.
+    func borrow(_ url: URL, kind: String) { borrowed = (url, ["hike", "bike"].contains(kind) ? kind : "road") }
+    func release() { borrowed = nil }
 
     /// Fine: about 10 m accuracy and a point every 15 m. Coarse: about 100 m and a point every 60 m. None while standing still.
     private func setFine(_ on: Bool) {
@@ -134,6 +145,8 @@ final class Recorder: NSObject, CLLocationManagerDelegate {
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         Task { @MainActor in
             for loc in locations where loc.horizontalAccuracy >= 0 && loc.horizontalAccuracy < 200 {
+                // a remembered fix from before the recording began (where the device last was) is not part of the route
+                if let started, Self.now(loc.timestamp) < started - 5 { continue }
                 // walking or cycling (up to about 30 km/h) turns the finer GPS on; driving (over about 45 km/h) turns it off
                 if loc.speed >= 0 && !outdoors {
                     if !fine && loc.speed > 0.5 && loc.speed < 8.5 { setFine(true) } else if fine && loc.speed > 12.5 { setFine(false) }

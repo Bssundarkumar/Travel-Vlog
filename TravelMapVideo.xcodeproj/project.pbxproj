@@ -101,6 +101,22 @@
 		A10000000000000000000014 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A10000000000000000000015 /* web */ = {isa = PBXFileReference; lastKnownFileType = folder; path = web; sourceTree = "<group>"; };
 		A10000000000000000000016 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		D10000000000000000000011 /* TravelVlogWatchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D10000000000000000000001 /* TravelVlogWatchApp.swift */; };
+		D10000000000000000000012 /* WatchRecordView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D10000000000000000000002 /* WatchRecordView.swift */; };
+		D10000000000000000000013 /* PhoneLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = D10000000000000000000003 /* PhoneLink.swift */; };
+		D10000000000000000000014 /* Recorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000A0 /* Recorder.swift */; };
+		D10000000000000000000015 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = D10000000000000000000004 /* Assets.xcassets */; };
+		D10000000000000000000016 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = D10000000000000000000006 /* PrivacyInfo.xcprivacy */; };
+		D10000000000000000000017 /* WatchLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = D10000000000000000000008 /* WatchLink.swift */; };
+		D10000000000000000000018 /* TravelVlogWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = D10000000000000000000007 /* TravelVlogWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		D10000000000000000000001 /* TravelVlogWatchApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TravelVlogWatchApp.swift; sourceTree = "<group>"; };
+		D10000000000000000000002 /* WatchRecordView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchRecordView.swift; sourceTree = "<group>"; };
+		D10000000000000000000003 /* PhoneLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneLink.swift; sourceTree = "<group>"; };
+		D10000000000000000000004 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		D10000000000000000000005 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		D10000000000000000000006 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		D10000000000000000000007 /* TravelVlogWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TravelVlogWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		D10000000000000000000008 /* WatchLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchLink.swift; sourceTree = "<group>"; };
 
 		A10000000000000000000002 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
@@ -113,6 +129,7 @@
 			isa = PBXGroup;
 			children = (
 				A10000000000000000000004 /* TravelMapVideo */,
+				D10000000000000000000020 /* TravelVlogWatch */,
 				A10000000000000000000005 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -303,6 +320,7 @@
 				B100000000000000000C0041 /* AppSettings.swift */,
 				B100000000000000000C0043 /* RouteSnapshot.swift */,
 				B100000000000000000C0045 /* TripStore.swift */,
+				D10000000000000000000008 /* WatchLink.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -311,8 +329,22 @@
 			isa = PBXGroup;
 			children = (
 				A10000000000000000000001 /* TravelMapVideo.app */,
+				D10000000000000000000007 /* TravelVlogWatch.app */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		D10000000000000000000020 /* TravelVlogWatch */ = {
+			isa = PBXGroup;
+			children = (
+				D10000000000000000000001 /* TravelVlogWatchApp.swift */,
+				D10000000000000000000002 /* WatchRecordView.swift */,
+				D10000000000000000000003 /* PhoneLink.swift */,
+				D10000000000000000000004 /* Assets.xcassets */,
+				D10000000000000000000005 /* Info.plist */,
+				D10000000000000000000006 /* PrivacyInfo.xcprivacy */,
+			);
+			path = TravelVlogWatch;
 			sourceTree = "<group>";
 		};
 		A10000000000000000000006 /* TravelMapVideo */ = {
@@ -322,15 +354,84 @@
 				A10000000000000000000007 /* Sources */,
 				A10000000000000000000002 /* Frameworks */,
 				A10000000000000000000008 /* Resources */,
+				D10000000000000000000024 /* Embed Watch Content */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				D10000000000000000000035 /* PBXTargetDependency */,
 			);
 			name = TravelMapVideo;
 			productName = TravelMapVideo;
 			productReference = A10000000000000000000001 /* TravelMapVideo.app */;
 			productType = "com.apple.product-type.application";
+		};
+		D10000000000000000000030 /* TravelVlogWatch */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D10000000000000000000031 /* Build configuration list for PBXNativeTarget "TravelVlogWatch" */;
+			buildPhases = (
+				D10000000000000000000021 /* Sources */,
+				D10000000000000000000022 /* Frameworks */,
+				D10000000000000000000023 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = TravelVlogWatch;
+			productName = TravelVlogWatch;
+			productReference = D10000000000000000000007 /* TravelVlogWatch.app */;
+			productType = "com.apple.product-type.application";
+		};
+		D10000000000000000000021 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D10000000000000000000011 /* TravelVlogWatchApp.swift in Sources */,
+				D10000000000000000000012 /* WatchRecordView.swift in Sources */,
+				D10000000000000000000013 /* PhoneLink.swift in Sources */,
+				D10000000000000000000014 /* Recorder.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D10000000000000000000022 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D10000000000000000000023 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D10000000000000000000015 /* Assets.xcassets in Resources */,
+				D10000000000000000000016 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D10000000000000000000024 /* Embed Watch Content */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "$(CONTENTS_FOLDER_PATH)/Watch";
+			dstSubfolderSpec = 16;
+			files = (
+				D10000000000000000000018 /* TravelVlogWatch.app in Embed Watch Content */,
+			);
+			name = "Embed Watch Content";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D10000000000000000000034 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A10000000000000000000009 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = D10000000000000000000030;
+			remoteInfo = TravelVlogWatch;
+		};
+		D10000000000000000000035 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = D10000000000000000000030 /* TravelVlogWatch */;
+			targetProxy = D10000000000000000000034 /* PBXContainerItemProxy */;
 		};
 		A10000000000000000000009 /* Project object */ = {
 			isa = PBXProject;
@@ -340,6 +441,9 @@
 				LastUpgradeCheck = 1500;
 				TargetAttributes = {
 					A10000000000000000000006 = {
+						CreatedOnToolsVersion = 15.0;
+					};
+					D10000000000000000000030 = {
 						CreatedOnToolsVersion = 15.0;
 					};
 				};
@@ -358,6 +462,7 @@
 			projectRoot = "";
 			targets = (
 				A10000000000000000000006 /* TravelMapVideo */,
+				D10000000000000000000030 /* TravelVlogWatch */,
 			);
 		};
 		A10000000000000000000007 /* Sources */ = {
@@ -407,6 +512,7 @@
 				B100000000000000000C0042 /* AppSettings.swift */,
 				B100000000000000000C0044 /* RouteSnapshot.swift */,
 				B100000000000000000C0046 /* TripStore.swift */,
+				D10000000000000000000017 /* WatchLink.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -505,6 +611,65 @@
 				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Release;
+		};
+		D10000000000000000000032 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = TravelVlogWatch/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Travel Vlog";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "While you record a journey, Travel Vlog follows your route so the video can draw the way you really went. It goes only to your iPhone.";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.example.travelmapvideo;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.travelmapvideo.watchkitapp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Debug;
+		};
+		D10000000000000000000033 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = TravelVlogWatch/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Travel Vlog";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "While you record a journey, Travel Vlog follows your route so the video can draw the way you really went. It goes only to your iPhone.";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.example.travelmapvideo;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.travelmapvideo.watchkitapp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Release;
+		};
+		D10000000000000000000031 /* Build configuration list for PBXNativeTarget "TravelVlogWatch" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D10000000000000000000032 /* Debug */,
+				D10000000000000000000033 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
 		};
 		A1000000000000000000000A = {
 			isa = XCConfigurationList;

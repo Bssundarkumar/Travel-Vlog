@@ -84,10 +84,19 @@ struct HomeView: View {
                              systemImage: "mappin.and.ellipse", tint: AppColors.accent, action: createTrip)
                 CreationCard(title: "Create from Photos", subtitle: "Build it from where and when photos were taken.",
                              systemImage: "photo.on.rectangle.angled", tint: AppColors.sunset, action: createFromPhotos)
-                CreationCard(title: "Record a Journey", subtitle: "Follow your real route as you travel.",
+                CreationCard(title: "Record a Journey", subtitle: recordSubtitle,
                              systemImage: "record.circle", tint: AppColors.coral) { router.open(.recording) }
             }
             .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// Says when journeys recorded on the Apple Watch are waiting to become trips.
+    private var recordSubtitle: String {
+        switch WatchLink.shared.journeys.count {
+        case 0: return "Follow your real route as you travel."
+        case 1: return "A journey from your Apple Watch is ready."
+        case let n: return "\(n) journeys from your Apple Watch are ready."
         }
     }
 

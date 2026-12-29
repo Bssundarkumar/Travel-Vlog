@@ -7,7 +7,10 @@ struct TravelMapVideoApp: App {
     @State private var settings = AppSettings()
     @State private var router = AppRouter()
 
-    init() { _ = Recorder.shared } // a recording that was running when the app was ended carries on
+    init() {
+        _ = Recorder.shared   // a recording that was running when the app was ended carries on
+        _ = WatchLink.shared  // journeys recorded on the Apple Watch arrive
+    }
 
     var body: some Scene {
         WindowGroup {
